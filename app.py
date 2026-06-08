@@ -16,6 +16,68 @@ def get_db():
         database="exam",
         charset="utf8mb4"
     )
+
+def parse_file(file_stream, filename):
+    """根据文件扩展名用 pandas 解析文件，返回 (ok, data_or_error)"""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+    if ext not in ALLOWED_EXTENSIONS:
+        return False, "不支持的文件格式，支持: csv, xls, xlsx, json, txt, tsv"
+
+    try:
+        if ext == "csv":
+            df = pd.read_csv(file_stream)
+        elif ext in ("xls", "xlsx"):
+            df = pd.read_excel(file_stream)
+        elif ext == "json":
+            df = pd.read_json(file_stream)
+        elif ext in ("txt", "tsv"):
+            df = pd.read_csv(file_stream, sep="\t")
+        else:
+            return False, "不支持的文件格式"
+    except Exception as e:
+        return False, f"文件解析失败: {str(e)}"
+
+    # 将 Timestamp 等非 JSON 类型转换为字符串
+    for col in df.columns:
+        if df[col].dtype == "datetime64[ns]":
+            df[col] = df[col].astype(str)
+        elif df[col].dtype == "object":
+            df[col] = df[col].where(df[col].notna(), None)
+
+    columns = df.columns.tolist()
+    dtypes = [str(dt) for dt in df.dtypes.tolist()]
+
+    # 将 NaN 替换为 None（null in JSON）
+    df = df.where(df.notna(), None)
+
+    all_rows = df.values.tolist()
+    total_rows = len(all_rows)
+    preview_rows = min(total_rows, 50)
+
+    # 计算数值列统计
+    numeric_cols = df.select_dtypes(include=["int64", "float64"]).columns
+    stats = {}
+    for col in numeric_cols:
+        col_data = df[col].dropna()
+        if len(col_data) > 0:
+            stats[str(col)] = {
+                "min": round(float(col_data.min()), 2),
+                "max": round(float(col_data.max()), 2),
+                "mean": round(float(col_data.mean()), 2),
+                "nulls": int(df[col].isna().sum()),
+            }
+
+    return True, {
+        "filename": filename,
+        "columns": columns,
+        "dtypes": dtypes,
+        "rows": all_rows[:preview_rows],
+        "total_rows": total_rows,
+        "stats": stats,
+        "preview_rows": preview_rows,
+    }
+
 @app.route("/")
 def index():
     if "username" in session:
