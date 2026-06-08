@@ -17,6 +17,17 @@ def get_db():
         charset="utf8mb4"
     )
 
+def sanitize_dataframe(df):
+    """将 datetime 列转为字符串，并将 NaN 替换为 None（JSON 可序列化）"""
+    for col in df.columns:
+        if df[col].dtype == "datetime64[ns]":
+            df[col] = df[col].astype(str)
+        elif df[col].dtype == "object":
+            df[col] = df[col].where(df[col].notna(), None)
+    df = df.where(df.notna(), None)
+    return df
+
+
 def parse_file(file_stream, filename):
     """根据文件扩展名用 pandas 解析文件，返回 (ok, data_or_error)"""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -38,18 +49,11 @@ def parse_file(file_stream, filename):
     except Exception as e:
         return False, f"文件解析失败: {str(e)}"
 
-    # 将 Timestamp 等非 JSON 类型转换为字符串
-    for col in df.columns:
-        if df[col].dtype == "datetime64[ns]":
-            df[col] = df[col].astype(str)
-        elif df[col].dtype == "object":
-            df[col] = df[col].where(df[col].notna(), None)
+    # 将 Timestamp 等非 JSON 类型转换为字符串，NaN 替换为 None
+    df = sanitize_dataframe(df)
 
     columns = df.columns.tolist()
     dtypes = [str(dt) for dt in df.dtypes.tolist()]
-
-    # 将 NaN 替换为 None（null in JSON）
-    df = df.where(df.notna(), None)
 
     all_rows = df.values.tolist()
     total_rows = len(all_rows)
@@ -193,12 +197,7 @@ def api_upload():
             df_all = pd.read_csv(file.stream, sep="\t")
 
         # 处理 datetime 和 NaN（与 parse_file 保持一致）
-        for col in df_all.columns:
-            if df_all[col].dtype == "datetime64[ns]":
-                df_all[col] = df_all[col].astype(str)
-            elif df_all[col].dtype == "object":
-                df_all[col] = df_all[col].where(df_all[col].notna(), None)
-        df_all = df_all.where(df_all.notna(), None)
+        df_all = sanitize_dataframe(df_all)
 
         session["data"] = {
             "columns": result["columns"],
@@ -216,7 +215,7 @@ def api_upload():
 @app.route("/api/export")
 def api_export():
     if "username" not in session:
-        return redirect("/login")
+        return {"ok": False, "error": "请先登录"}, 401
 
     data = session.get("data")
     if not data:

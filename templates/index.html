@@ -113,6 +113,17 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
 <script>
+// ===== 工具函数 =====
+function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 // ===== 全局状态 =====
 let currentData = null;
 let currentView = "table";
@@ -201,11 +212,11 @@ function renderTable() {
     const tbody = document.querySelector("#data-table tbody");
 
     thead.innerHTML = "<tr>" + columns.map((col, i) =>
-        `<th data-col="${i}" style="cursor:pointer;">${col}</th>`
+        `<th data-col="${i}" style="cursor:pointer;">${escapeHtml(col)}</th>`
     ).join("") + "</tr>";
 
     tbody.innerHTML = rows.map(row =>
-        "<tr>" + row.map(cell => `<td>${cell !== null && cell !== undefined ? cell : ""}</td>`).join("") + "</tr>"
+        "<tr>" + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("") + "</tr>"
     ).join("");
 
     document.getElementById("table-info").textContent =
@@ -239,7 +250,7 @@ function sortTable(colIndex) {
     });
 
     document.querySelector("#data-table tbody").innerHTML = sorted.map(row =>
-        "<tr>" + row.map(cell => `<td>${cell !== null && cell !== undefined ? cell : ""}</td>`).join("") + "</tr>"
+        "<tr>" + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("") + "</tr>"
     ).join("");
 }
 
@@ -338,7 +349,7 @@ function renderStats() {
     </div>
     <div class="col-md-3 mb-3">
         <div class="card stat-card"><div class="card-body">
-            <div class="value" style="font-size:14px;">${currentData.filename}</div>
+            <div class="value" style="font-size:14px;">${escapeHtml(currentData.filename)}</div>
             <div class="label">文件名</div>
         </div></div>
     </div>`;
@@ -348,7 +359,7 @@ function renderStats() {
         html += `
         <div class="col-md-3 mb-3">
             <div class="card stat-card"><div class="card-body">
-                <div class="label">${col}</div>
+                <div class="label">${escapeHtml(col)}</div>
                 <div class="value">${s.mean}</div>
                 <small class="text-muted">
                     min: ${s.min} / max: ${s.max} / 缺失: ${s.nulls}
