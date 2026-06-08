@@ -158,6 +158,61 @@ def login():
                 db.close()
     return render_template("login.html")
 
+@app.route("/api/upload", methods=["POST"])
+def api_upload():
+    if "username" not in session:
+        return {"ok": False, "error": "请先登录"}, 401
+
+    file = request.files.get("file")
+    if not file or file.filename == "":
+        return {"ok": False, "error": "未选择文件"}
+
+    # 检查文件大小
+    file.seek(0, 2)
+    size = file.tell()
+    file.seek(0)
+    if size > MAX_FILE_SIZE:
+        return {"ok": False, "error": f"文件过大，上限 10MB，当前文件 {size / 1024 / 1024:.1f}MB"}
+
+    # 解析文件获取预览数据和统计
+    ok, result = parse_file(file.stream, file.filename)
+    if not ok:
+        return {"ok": False, "error": result}
+
+    # 重新读取全量数据存入 session
+    try:
+        ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+        file.stream.seek(0)
+        if ext == "csv":
+            df_all = pd.read_csv(file.stream)
+        elif ext in ("xls", "xlsx"):
+            df_all = pd.read_excel(file.stream)
+        elif ext == "json":
+            df_all = pd.read_json(file.stream)
+        else:
+            df_all = pd.read_csv(file.stream, sep="\t")
+
+        # 处理 datetime 和 NaN（与 parse_file 保持一致）
+        for col in df_all.columns:
+            if df_all[col].dtype == "datetime64[ns]":
+                df_all[col] = df_all[col].astype(str)
+            elif df_all[col].dtype == "object":
+                df_all[col] = df_all[col].where(df_all[col].notna(), None)
+        df_all = df_all.where(df_all.notna(), None)
+
+        session["data"] = {
+            "columns": result["columns"],
+            "dtypes": result["dtypes"],
+            "all_rows": df_all.values.tolist(),
+            "total_rows": result["total_rows"],
+            "filename": result["filename"],
+        }
+    except Exception as e:
+        return {"ok": False, "error": f"文件写入缓存失败: {str(e)}"}
+
+    result["ok"] = True
+    return result
+
 @app.route("/logout")
 def logout():
     session.pop("username", None)
