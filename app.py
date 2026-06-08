@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, session, redirect
+from flask import Flask, render_template, request, session, redirect, send_file
 import pymysql
 import pandas as pd
 import io
@@ -212,6 +212,42 @@ def api_upload():
 
     result["ok"] = True
     return result
+
+@app.route("/api/export")
+def api_export():
+    if "username" not in session:
+        return redirect("/login")
+
+    data = session.get("data")
+    if not data:
+        return {"ok": False, "error": "无数据可导出"}, 400
+
+    fmt = request.args.get("format", "csv").lower()
+    df = pd.DataFrame(data["all_rows"], columns=data["columns"])
+
+    filename = data.get("filename", "data")
+    base_name = filename.rsplit(".", 1)[0] if "." in filename else filename
+
+    if fmt == "xlsx":
+        buf = io.BytesIO()
+        df.to_excel(buf, index=False, engine="openpyxl")
+        buf.seek(0)
+        return send_file(
+            buf,
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            as_attachment=True,
+            download_name=f"{base_name}.xlsx",
+        )
+    else:
+        buf = io.StringIO()
+        df.to_csv(buf, index=False)
+        buf.seek(0)
+        return send_file(
+            io.BytesIO(buf.getvalue().encode("utf-8")),
+            mimetype="text/csv",
+            as_attachment=True,
+            download_name=f"{base_name}.csv",
+        )
 
 @app.route("/logout")
 def logout():
