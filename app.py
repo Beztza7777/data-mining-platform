@@ -1,7 +1,12 @@
 from flask import Flask, render_template, request, session, redirect
 import pymysql
+import pandas as pd
+import io
+import json
 app = Flask(__name__)
 app.secret_key = "exam_secret_key_2024"
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+ALLOWED_EXTENSIONS = {"csv", "xls", "xlsx", "json", "txt", "tsv"}
 def get_db():
     return pymysql.connect(
         host="127.0.0.1",
@@ -14,11 +19,7 @@ def get_db():
 @app.route("/")
 def index():
     if "username" in session:
-        return f"""
-        <h1>首页</h1>
-        <p>欢迎, {session['username']}!</p>
-        <a href="/logout">退出登录</a>
-        """
+        return render_template("index.html", username=session["username"])
     return """
     <h1>首页</h1>
     <a href="/login">登录</a> | <a href="/register">注册</a>
