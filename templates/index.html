@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>数据挖掘平台 - 首页</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <style>
+        .upload-zone {
+            border: 2px dashed #dee2e6;
+            border-radius: 12px;
+            padding: 48px 24px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: #f8f9fa;
+        }
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: #0d6efd;
+            background: #f0f7ff;
+        }
+        .upload-zone .icon { font-size: 48px; color: #6c757d; margin-bottom: 12px; }
+        .toolbar { display: none; margin-bottom: 16px; }
+        .toolbar.show { display: flex; }
+        .sort-asc::after { content: " ▲"; }
+        .sort-desc::after { content: " ▼"; }
+        #table-container { overflow-x: auto; }
+        #chart-container { display: none; }
+        #stats-container { display: none; }
+        .view-toggle .btn { margin-right: 4px; }
+        .stat-card { text-align: center; }
+        .stat-card .value { font-size: 24px; font-weight: 700; color: #0d6efd; }
+        .stat-card .label { font-size: 13px; color: #6c757d; text-transform: none; }
+    </style>
+</head>
+<body>
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container">
+        <a class="navbar-brand" href="/">📊 数据挖掘平台</a>
+        <div class="navbar-nav ms-auto">
+            <span class="nav-link text-light">欢迎, {{ username }}</span>
+            <a class="nav-link" href="/logout">退出</a>
+        </div>
+    </div>
+</nav>
+
+<div class="container mt-4">
+    <!-- 上传区 -->
+    <div class="upload-zone" id="upload-zone">
+        <div class="icon">📁</div>
+        <h5>拖拽文件到此处 或 点击选择</h5>
+        <p class="text-muted mb-2">支持 CSV / Excel (.xlsx, .xls) / JSON / TXT / TSV</p>
+        <input type="file" id="file-input" accept=".csv,.xls,.xlsx,.json,.txt,.tsv" hidden>
+        <button class="btn btn-primary" id="select-btn">选择文件</button>
+        <span class="text-muted ms-2" id="file-name">未选择文件</span>
+    </div>
+
+    <!-- 加载指示器 -->
+    <div id="loading" class="text-center mt-3" style="display:none;">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">加载中...</span>
+        </div>
+        <p class="text-muted mt-2">正在解析文件...</p>
+    </div>
+
+    <!-- 错误提示 -->
+    <div id="error-msg" class="alert alert-danger mt-3" style="display:none;"></div>
+
+    <!-- 工具栏 -->
+    <div class="toolbar" id="toolbar">
+        <div class="btn-group view-toggle me-auto" role="group">
+            <button class="btn btn-outline-primary active" data-view="table">📋 表格</button>
+            <button class="btn btn-outline-primary" data-view="chart">📊 图表</button>
+            <button class="btn btn-outline-primary" data-view="stats">📈 统计</button>
+        </div>
+        <div class="dropdown">
+            <button class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown">⬇ 导出</button>
+            <ul class="dropdown-menu">
+                <li><a class="dropdown-item" href="#" id="export-csv">导出 CSV</a></li>
+                <li><a class="dropdown-item" href="#" id="export-xlsx">导出 Excel</a></li>
+            </ul>
+        </div>
+        <span class="text-muted ms-3 align-self-center" id="file-info"></span>
+    </div>
+
+    <!-- 表格视图 -->
+    <div id="table-container">
+        <div class="d-flex mb-2">
+            <input type="text" class="form-control form-control-sm w-auto ms-auto" id="table-search" placeholder="搜索...">
+        </div>
+        <table class="table table-striped table-hover table-sm" id="data-table">
+            <thead></thead>
+            <tbody></tbody>
+        </table>
+        <p class="text-muted text-end" id="table-info"></p>
+    </div>
+
+    <!-- 图表视图 -->
+    <div id="chart-container">
+        <div class="mb-2 text-end">
+            <button class="btn btn-sm btn-outline-secondary chart-type active" data-chart="bar">柱状图</button>
+            <button class="btn btn-sm btn-outline-secondary chart-type" data-chart="line">折线图</button>
+            <button class="btn btn-sm btn-outline-secondary chart-type" data-chart="pie">饼图</button>
+        </div>
+        <div style="max-height: 500px;"><canvas id="chart-canvas"></canvas></div>
+    </div>
+
+    <!-- 统计视图 -->
+    <div id="stats-container">
+        <div class="row" id="stats-row"></div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+// ===== 全局状态 =====
+let currentData = null;
+let currentView = "table";
+let sortState = {};
+let chartInstance = null;
+let currentChartType = "bar";
+
+// ===== 上传事件 =====
+const uploadZone = document.getElementById("upload-zone");
+const fileInput = document.getElementById("file-input");
+const selectBtn = document.getElementById("select-btn");
+const fileName = document.getElementById("file-name");
+
+selectBtn.addEventListener("click", (e) => { e.stopPropagation(); fileInput.click(); });
+uploadZone.addEventListener("click", () => fileInput.click());
+
+uploadZone.addEventListener("dragover", (e) => { e.preventDefault(); uploadZone.classList.add("dragover"); });
+uploadZone.addEventListener("dragleave", () => uploadZone.classList.remove("dragover"));
+uploadZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener("change", () => {
+    if (fileInput.files.length > 0) handleFile(fileInput.files[0]);
+});
+
+async function handleFile(file) {
+    fileName.textContent = file.name;
+    document.getElementById("error-msg").style.display = "none";
+    document.getElementById("loading").style.display = "block";
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+        const resp = await fetch("/api/upload", { method: "POST", body: formData });
+        const data = await resp.json();
+        document.getElementById("loading").style.display = "none";
+
+        if (!data.ok) {
+            showError(data.error);
+            return;
+        }
+        currentData = data;
+        document.getElementById("toolbar").classList.add("show");
+        document.getElementById("file-info").textContent = `📄 ${data.filename} · ${data.total_rows} 行 · ${data.columns.length} 列`;
+        switchView("table");
+        renderTable();
+        renderStats();
+    } catch (err) {
+        document.getElementById("loading").style.display = "none";
+        showError("上传失败: " + err.message);
+    }
+}
+
+function showError(msg) {
+    const el = document.getElementById("error-msg");
+    el.textContent = msg;
+    el.style.display = "block";
+}
+
+// ===== 视图切换 =====
+document.querySelectorAll(".view-toggle .btn").forEach(btn => {
+    btn.addEventListener("click", function() {
+        document.querySelectorAll(".view-toggle .btn").forEach(b => b.classList.remove("active"));
+        this.classList.add("active");
+        switchView(this.dataset.view);
+    });
+});
+
+function switchView(view) {
+    currentView = view;
+    document.getElementById("table-container").style.display = view === "table" ? "block" : "none";
+    document.getElementById("chart-container").style.display = view === "chart" ? "block" : "none";
+    document.getElementById("stats-container").style.display = view === "stats" ? "block" : "none";
+    if (view === "chart") renderChart();
+    if (view === "stats") renderStats();
+}
+
+// ===== 表格渲染 =====
+function renderTable() {
+    if (!currentData) return;
+    const { columns, rows } = currentData;
+    const thead = document.querySelector("#data-table thead");
+    const tbody = document.querySelector("#data-table tbody");
+
+    thead.innerHTML = "<tr>" + columns.map((col, i) =>
+        `<th data-col="${i}" style="cursor:pointer;">${col}</th>`
+    ).join("") + "</tr>";
+
+    tbody.innerHTML = rows.map(row =>
+        "<tr>" + row.map(cell => `<td>${cell !== null && cell !== undefined ? cell : ""}</td>`).join("") + "</tr>"
+    ).join("");
+
+    document.getElementById("table-info").textContent =
+        `显示前 ${rows.length} 行 / 共 ${currentData.total_rows} 行`;
+
+    thead.querySelectorAll("th").forEach(th => {
+        th.addEventListener("click", () => sortTable(parseInt(th.dataset.col)));
+    });
+}
+
+function sortTable(colIndex) {
+    const current = sortState[colIndex];
+    const next = current === "asc" ? "desc" : current === "desc" ? null : "asc";
+    sortState = {};
+    sortState[colIndex] = next;
+
+    document.querySelectorAll("#data-table thead th").forEach((th, i) => {
+        th.classList.remove("sort-asc", "sort-desc");
+        if (i === colIndex && next === "asc") th.classList.add("sort-asc");
+        if (i === colIndex && next === "desc") th.classList.add("sort-desc");
+    });
+
+    if (!next) { renderTable(); return; }
+
+    const sorted = [...currentData.rows].sort((a, b) => {
+        const va = a[colIndex], vb = b[colIndex];
+        if (va === null || va === undefined) return 1;
+        if (vb === null || vb === undefined) return -1;
+        if (typeof va === "number" && typeof vb === "number") return next === "asc" ? va - vb : vb - va;
+        return next === "asc" ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+    });
+
+    document.querySelector("#data-table tbody").innerHTML = sorted.map(row =>
+        "<tr>" + row.map(cell => `<td>${cell !== null && cell !== undefined ? cell : ""}</td>`).join("") + "</tr>"
+    ).join("");
+}
+
+// 表格搜索
+document.getElementById("table-search").addEventListener("input", function() {
+    const q = this.value.toLowerCase();
+    document.querySelectorAll("#data-table tbody tr").forEach(tr => {
+        tr.style.display = tr.textContent.toLowerCase().includes(q) ? "" : "none";
+    });
+});
+
+// ===== 图表渲染 =====
+document.querySelectorAll(".chart-type").forEach(btn => {
+    btn.addEventListener("click", function() {
+        document.querySelectorAll(".chart-type").forEach(b => b.classList.remove("active"));
+        this.classList.add("active");
+        currentChartType = this.dataset.chart;
+        renderChart();
+    });
+});
+
+function renderChart() {
+    if (!currentData) return;
+    const { columns, dtypes, rows } = currentData;
+
+    const numIdx = dtypes.findIndex(d => d.includes("int") || d.includes("float"));
+    const labelIdx = dtypes.findIndex(d => !d.includes("int") && !d.includes("float"));
+
+    if (numIdx === -1) {
+        document.getElementById("chart-canvas").parentElement.innerHTML =
+            '<p class="text-center text-muted mt-5">没有数值列，无法生成图表</p>';
+        return;
+    }
+
+    // Restore canvas element if it was replaced
+    if (!document.getElementById("chart-canvas")) {
+        document.getElementById("chart-container").querySelector("div:last-child").innerHTML =
+            '<canvas id="chart-canvas"></canvas>';
+    }
+
+    const labels = rows.map(r => r[labelIdx >= 0 ? labelIdx : 0]);
+    const values = rows.map(r => r[numIdx]);
+
+    const ctx = document.getElementById("chart-canvas").getContext("2d");
+    if (chartInstance) chartInstance.destroy();
+
+    chartInstance = new Chart(ctx, {
+        type: currentChartType,
+        data: {
+            labels: labels,
+            datasets: [{
+                label: columns[numIdx],
+                data: values,
+                borderWidth: 2,
+                backgroundColor: currentChartType === "pie"
+                    ? labels.map((_, i) => `hsl(${i * 360 / labels.length}, 70%, 60%)`)
+                    : "rgba(13, 110, 253, 0.5)",
+                borderColor: "rgba(13, 110, 253, 1)",
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: { display: currentChartType === "pie" },
+            }
+        }
+    });
+}
+
+// ===== 统计渲染 =====
+function renderStats() {
+    if (!currentData) return;
+
+    const statsRow = document.getElementById("stats-row");
+    let html = "";
+
+    html += `
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card"><div class="card-body">
+            <div class="value">${currentData.total_rows}</div>
+            <div class="label">总行数</div>
+        </div></div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card"><div class="card-body">
+            <div class="value">${currentData.columns.length}</div>
+            <div class="label">总列数</div>
+        </div></div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card"><div class="card-body">
+            <div class="value">${currentData.preview_rows}</div>
+            <div class="label">预览行数</div>
+        </div></div>
+    </div>
+    <div class="col-md-3 mb-3">
+        <div class="card stat-card"><div class="card-body">
+            <div class="value" style="font-size:14px;">${currentData.filename}</div>
+            <div class="label">文件名</div>
+        </div></div>
+    </div>`;
+
+    const stats = currentData.stats || {};
+    for (const [col, s] of Object.entries(stats)) {
+        html += `
+        <div class="col-md-3 mb-3">
+            <div class="card stat-card"><div class="card-body">
+                <div class="label">${col}</div>
+                <div class="value">${s.mean}</div>
+                <small class="text-muted">
+                    min: ${s.min} / max: ${s.max} / 缺失: ${s.nulls}
+                </small>
+            </div></div>
+        </div>`;
+    }
+
+    statsRow.innerHTML = html;
+}
+
+// ===== 导出 =====
+document.getElementById("export-csv").addEventListener("click", (e) => { e.preventDefault(); exportFile("csv"); });
+document.getElementById("export-xlsx").addEventListener("click", (e) => { e.preventDefault(); exportFile("xlsx"); });
+
+function exportFile(format) {
+    window.open(`/api/export?format=${format}`, "_blank");
+}
+</script>
+</body>
+</html>
