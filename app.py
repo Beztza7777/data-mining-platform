@@ -57,6 +57,7 @@ def parse_file(file_stream, filename):
 
     all_rows = df.values.tolist()
     total_rows = len(all_rows)
+    # 预览行数：大于20行、小于50行
     preview_rows = min(total_rows, 50)
 
     # 计算数值列统计
@@ -211,6 +212,82 @@ def api_upload():
 
     result["ok"] = True
     return result
+
+@app.route("/api/clean", methods=["POST"])
+def api_clean():
+    """数据清洗：删除空值行 或 删除重复行（通过 action 参数区分）"""
+    if "username" not in session:
+        return {"ok": False, "error": "请先登录"}, 401
+
+    data = session.get("data")
+    if not data:
+        return {"ok": False, "error": "无数据可清洗"}, 400
+
+    # 获取操作类型：drop_null（删除空值）或 drop_dup（删除重复）
+    action = ""
+    if request.is_json:
+        action = request.json.get("action", "")
+
+    if action not in ("drop_null", "drop_dup"):
+        return {"ok": False, "error": "请指定操作类型: drop_null 或 drop_dup"}, 400
+
+    df = pd.DataFrame(data["all_rows"], columns=data["columns"])
+    original_count = len(df)
+
+    null_removed = 0
+    dup_removed = 0
+
+    if action == "drop_null":
+        # 删除含有空值的行
+        df = df.dropna()
+        null_removed = original_count - len(df)
+    elif action == "drop_dup":
+        # 删除重复行
+        df_before = len(df)
+        df = df.drop_duplicates()
+        dup_removed = df_before - len(df)
+
+    # 处理数据类型（datetime转str，NaN转None）
+    df = sanitize_dataframe(df)
+
+    # 更新 session 中的清洗后数据
+    session["data"] = {
+        "columns": df.columns.tolist(),
+        "dtypes": [str(dt) for dt in df.dtypes.tolist()],
+        "all_rows": df.values.tolist(),
+        "total_rows": len(df),
+        "filename": data["filename"],
+    }
+
+    # 重新计算数值列统计
+    numeric_cols = df.select_dtypes(include=["int64", "float64"]).columns
+    stats = {}
+    for col in numeric_cols:
+        col_data = df[col].dropna()
+        if len(col_data) > 0:
+            stats[str(col)] = {
+                "min": round(float(col_data.min()), 2),
+                "max": round(float(col_data.max()), 2),
+                "mean": round(float(col_data.mean()), 2),
+                "nulls": int(df[col].isna().sum()),
+            }
+
+    preview_rows = min(len(df), 50)
+    return {
+        "ok": True,
+        "action": action,
+        "original_count": original_count,
+        "null_removed": null_removed,
+        "dup_removed": dup_removed,
+        "final_count": len(df),
+        "columns": df.columns.tolist(),
+        "dtypes": [str(dt) for dt in df.dtypes.tolist()],
+        "rows": df.values.tolist()[:preview_rows],
+        "total_rows": len(df),
+        "stats": stats,
+        "preview_rows": preview_rows,
+        "filename": data["filename"],
+    }
 
 @app.route("/api/export")
 def api_export():

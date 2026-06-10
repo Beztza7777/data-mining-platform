@@ -2,33 +2,346 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>用户登录</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户登录 - 数据挖掘平台</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #0d6efd;
+            --primary-light: #e8f0fe;
+            --danger: #dc3545;
+            --success: #198754;
+            --gray-100: #f8f9fa;
+            --gray-200: #e9ecef;
+            --gray-600: #6c757d;
+        }
+        * { box-sizing: border-box; }
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #0d6efd 0%, #6610f2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            padding: 20px;
+        }
+        .login-wrapper {
+            width: 100%;
+            max-width: 440px;
+            animation: slideUp 0.5s ease-out;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .login-card {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+            padding: 40px 36px 32px;
+        }
+        .login-header {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+        .login-header .icon-circle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: var(--primary-light);
+            color: var(--primary);
+            font-size: 28px;
+            margin-bottom: 16px;
+        }
+        .login-header h3 {
+            font-weight: 700;
+            color: #212529;
+            margin-bottom: 6px;
+        }
+        .login-header p {
+            color: var(--gray-600);
+            font-size: 14px;
+            margin: 0;
+        }
+        .form-floating-custom {
+            position: relative;
+            margin-bottom: 20px;
+        }
+        .form-floating-custom .form-control {
+            height: 52px;
+            padding: 10px 44px 10px 16px;
+            border: 2px solid var(--gray-200);
+            border-radius: 10px;
+            font-size: 15px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            background: var(--gray-100);
+        }
+        .form-floating-custom .form-control:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 4px rgba(13,110,253,0.12);
+            background: #fff;
+            outline: none;
+        }
+        .form-floating-custom .form-control.is-invalid {
+            border-color: var(--danger);
+            box-shadow: 0 0 0 4px rgba(220,53,69,0.1);
+        }
+        .form-floating-custom label {
+            position: absolute;
+            left: 16px;
+            top: 16px;
+            font-size: 15px;
+            color: var(--gray-600);
+            pointer-events: none;
+            transition: all 0.2s;
+            background: transparent;
+            padding: 0 4px;
+        }
+        .form-floating-custom .form-control:focus ~ label,
+        .form-floating-custom .form-control:not(:placeholder-shown) ~ label {
+            top: -8px;
+            left: 12px;
+            font-size: 12px;
+            color: var(--primary);
+            background: #fff;
+        }
+        .form-floating-custom .form-control.is-invalid ~ label {
+            color: var(--danger);
+        }
+        .toggle-password {
+            position: absolute;
+            right: 12px;
+            top: 14px;
+            background: none;
+            border: none;
+            color: var(--gray-600);
+            cursor: pointer;
+            font-size: 18px;
+            padding: 4px;
+            z-index: 5;
+            transition: color 0.15s;
+        }
+        .toggle-password:hover { color: #212529; }
+        .invalid-feedback-custom {
+            font-size: 12px;
+            color: var(--danger);
+            margin-top: 4px;
+            display: none;
+            padding-left: 4px;
+        }
+        .invalid-feedback-custom.show { display: block; }
+        .alert-custom {
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-size: 14px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            animation: fadeIn 0.3s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to   { opacity: 1; transform: scale(1); }
+        }
+        .alert-custom.danger {
+            background: #fef2f2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+        .alert-custom.success {
+            background: #f0fdf4;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+        .btn-login {
+            width: 100%;
+            height: 48px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            transition: all 0.2s;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn-login:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(13,110,253,0.35);
+        }
+        .btn-login:active {
+            transform: translateY(0);
+        }
+        .btn-login.loading {
+            pointer-events: none;
+            color: transparent;
+        }
+        .btn-login .spinner {
+            display: none;
+            position: absolute;
+            left: 50%; top: 50%;
+            transform: translate(-50%, -50%);
+            width: 20px; height: 20px;
+            border: 2px solid #fff;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+        .btn-login.loading .spinner { display: block; }
+        @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+        .footer-link {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 14px;
+            color: var(--gray-600);
+        }
+        .footer-link a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .footer-link a:hover { text-decoration: underline; }
+        .back-home {
+            text-align: center;
+            margin-top: 16px;
+        }
+        .back-home a {
+            color: rgba(255,255,255,0.85);
+            text-decoration: none;
+            font-size: 14px;
+            transition: color 0.2s;
+        }
+        .back-home a:hover { color: #fff; }
+    </style>
 </head>
 <body>
-<div class="container mt-5">
-    <div class="card mx-auto" style="max-width: 420px;">
-        <div class="card-body">
-            <h3 class="text-center mb-4">用户登录</h3>
+    <div class="login-wrapper">
+        <div class="login-card">
+            <div class="login-header">
+                <div class="icon-circle">
+                    <i class="bi bi-box-arrow-in-right"></i>
+                </div>
+                <h3>欢迎回来</h3>
+                <p>登录数据挖掘平台，继续数据分析</p>
+            </div>
+
             {% if message %}
-            <div class="alert alert-info">{{ message }}</div>
+            <div class="alert-custom {{ 'success' if '成功' in message else 'danger' }}">
+                <i class="bi bi-{{ 'check-circle' if '成功' in message else 'exclamation-triangle' }}"></i>
+                {{ message }}
+            </div>
             {% endif %}
-            <form method="post" action="/login">
-                <div class="mb-3">
-                    <label class="form-label">用户名</label>
-                    <input type="text" name="username" class="form-control" required>
+
+            <form method="post" action="/login" id="login-form" novalidate>
+                <div class="form-floating-custom">
+                    <input type="text" name="username" id="username"
+                           class="form-control" placeholder=" "
+                           value="{{ username or '' }}"
+                           autocomplete="username" required>
+                    <label for="username"><i class="bi bi-person"></i> 用户名</label>
+                    <div class="invalid-feedback-custom" id="username-feedback">请输入用户名</div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label">密码</label>
-                    <input type="password" name="password" class="form-control" required>
+
+                <div class="form-floating-custom">
+                    <input type="password" name="password" id="password"
+                           class="form-control" placeholder=" "
+                           autocomplete="current-password" required>
+                    <label for="password"><i class="bi bi-lock"></i> 密码</label>
+                    <button type="button" class="toggle-password" data-target="password"
+                            title="显示/隐藏密码" tabindex="-1">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    <div class="invalid-feedback-custom" id="password-feedback">请输入密码</div>
                 </div>
-                <button type="submit" class="btn btn-primary w-100">登录</button>
+
+                <button type="submit" class="btn btn-primary btn-login" id="submit-btn">
+                    <span class="btn-text">登 录</span>
+                    <span class="spinner"></span>
+                </button>
             </form>
-            <div class="text-center mt-3">
-                <a href="/register">还没有账号？去注册</a>
+
+            <div class="footer-link">
+                还没有账号？<a href="/register">立即注册 →</a>
             </div>
         </div>
+        <div class="back-home">
+            <a href="/"><i class="bi bi-arrow-left"></i> 返回首页</a>
+        </div>
     </div>
-</div>
+
+    <script>
+    // ===== 密码显示切换 =====
+    document.querySelectorAll(".toggle-password").forEach(btn => {
+        btn.addEventListener("click", function() {
+            const input = document.getElementById(this.dataset.target);
+            const icon = this.querySelector("i");
+            if (input.type === "password") {
+                input.type = "text";
+                icon.classList.replace("bi-eye", "bi-eye-slash");
+            } else {
+                input.type = "password";
+                icon.classList.replace("bi-eye-slash", "bi-eye");
+            }
+        });
+    });
+
+    // ===== 表单验证与提交 =====
+    const form = document.getElementById("login-form");
+    const username = document.getElementById("username");
+    const password = document.getElementById("password");
+    const submitBtn = document.getElementById("submit-btn");
+
+    function showError(input, feedbackId, show) {
+        const fb = document.getElementById(feedbackId);
+        if (show) {
+            input.classList.add("is-invalid");
+            fb.classList.add("show");
+        } else {
+            input.classList.remove("is-invalid");
+            fb.classList.remove("show");
+        }
+    }
+
+    // 实时验证：输入时清除错误状态
+    username.addEventListener("input", () => {
+        if (username.value.trim()) showError(username, "username-feedback", false);
+    });
+    password.addEventListener("input", () => {
+        if (password.value.trim()) showError(password, "password-feedback", false);
+    });
+
+    form.addEventListener("submit", function(e) {
+        let valid = true;
+
+        if (!username.value.trim()) {
+            showError(username, "username-feedback", true);
+            username.focus();
+            valid = false;
+        } else {
+            showError(username, "username-feedback", false);
+        }
+
+        if (!password.value.trim()) {
+            showError(password, "password-feedback", true);
+            if (valid) password.focus();
+            valid = false;
+        } else {
+            showError(password, "password-feedback", false);
+        }
+
+        if (!valid) {
+            e.preventDefault();
+            return;
+        }
+
+        // 显示加载状态
+        submitBtn.classList.add("loading");
+        submitBtn.querySelector(".btn-text").textContent = "登录中...";
+    });
+    </script>
 </body>
 </html>

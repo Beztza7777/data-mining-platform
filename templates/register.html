@@ -2,37 +2,551 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>用户注册</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户注册 - 数据挖掘平台</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #0d6efd;
+            --primary-light: #e8f0fe;
+            --danger: #dc3545;
+            --success: #198754;
+            --warning: #f59e0b;
+            --gray-100: #f8f9fa;
+            --gray-200: #e9ecef;
+            --gray-600: #6c757d;
+        }
+        * { box-sizing: border-box; }
+        body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #0d6efd 0%, #6610f2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            padding: 20px;
+        }
+        .register-wrapper {
+            width: 100%;
+            max-width: 440px;
+            animation: slideUp 0.5s ease-out;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(30px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        .register-card {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+            padding: 40px 36px 32px;
+        }
+        .register-header {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+        .register-header .icon-circle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            background: var(--primary-light);
+            color: var(--primary);
+            font-size: 28px;
+            margin-bottom: 16px;
+        }
+        .register-header h3 {
+            font-weight: 700;
+            color: #212529;
+            margin-bottom: 6px;
+        }
+        .register-header p {
+            color: var(--gray-600);
+            font-size: 14px;
+            margin: 0;
+        }
+        .form-floating-custom {
+            position: relative;
+            margin-bottom: 20px;
+        }
+        .form-floating-custom .form-control {
+            height: 52px;
+            padding: 10px 44px 10px 16px;
+            border: 2px solid var(--gray-200);
+            border-radius: 10px;
+            font-size: 15px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            background: var(--gray-100);
+        }
+        .form-floating-custom .form-control:focus {
+            border-color: var(--primary);
+            box-shadow: 0 0 0 4px rgba(13,110,253,0.12);
+            background: #fff;
+            outline: none;
+        }
+        .form-floating-custom .form-control.is-invalid {
+            border-color: var(--danger);
+            box-shadow: 0 0 0 4px rgba(220,53,69,0.1);
+        }
+        .form-floating-custom .form-control.is-valid {
+            border-color: var(--success);
+            box-shadow: 0 0 0 4px rgba(25,135,84,0.1);
+        }
+        .form-floating-custom label {
+            position: absolute;
+            left: 16px;
+            top: 16px;
+            font-size: 15px;
+            color: var(--gray-600);
+            pointer-events: none;
+            transition: all 0.2s;
+            background: transparent;
+            padding: 0 4px;
+        }
+        .form-floating-custom .form-control:focus ~ label,
+        .form-floating-custom .form-control:not(:placeholder-shown) ~ label {
+            top: -8px;
+            left: 12px;
+            font-size: 12px;
+            color: var(--primary);
+            background: #fff;
+        }
+        .form-floating-custom .form-control.is-invalid ~ label {
+            color: var(--danger);
+        }
+        .form-floating-custom .form-control.is-valid ~ label {
+            color: var(--success);
+        }
+        .toggle-password {
+            position: absolute;
+            right: 12px;
+            top: 14px;
+            background: none;
+            border: none;
+            color: var(--gray-600);
+            cursor: pointer;
+            font-size: 18px;
+            padding: 4px;
+            z-index: 5;
+            transition: color 0.15s;
+        }
+        .toggle-password:hover { color: #212529; }
+        .invalid-feedback-custom {
+            font-size: 12px;
+            color: var(--danger);
+            margin-top: 4px;
+            display: none;
+            padding-left: 4px;
+        }
+        .invalid-feedback-custom.show { display: block; }
+        .valid-feedback-custom {
+            font-size: 12px;
+            color: var(--success);
+            margin-top: 4px;
+            display: none;
+            padding-left: 4px;
+        }
+        .valid-feedback-custom.show { display: block; }
+        .alert-custom {
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-size: 14px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            animation: fadeIn 0.3s;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to   { opacity: 1; transform: scale(1); }
+        }
+        .alert-custom.danger {
+            background: #fef2f2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+        .alert-custom.success {
+            background: #f0fdf4;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+        /* 密码强度条 */
+        .password-strength {
+            margin-top: -12px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        .password-strength.show { display: block; }
+        .strength-bar {
+            height: 4px;
+            border-radius: 2px;
+            transition: width 0.3s, background 0.3s;
+            margin-top: 4px;
+        }
+        .strength-label {
+            font-size: 12px;
+            margin-top: 2px;
+        }
+        .btn-register {
+            width: 100%;
+            height: 48px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            letter-spacing: 0.5px;
+            transition: all 0.2s;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn-register:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(13,110,253,0.35);
+        }
+        .btn-register:active {
+            transform: translateY(0);
+        }
+        .btn-register.loading {
+            pointer-events: none;
+            color: transparent;
+        }
+        .btn-register .spinner {
+            display: none;
+            position: absolute;
+            left: 50%; top: 50%;
+            transform: translate(-50%, -50%);
+            width: 20px; height: 20px;
+            border: 2px solid #fff;
+            border-top-color: transparent;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+        }
+        .btn-register.loading .spinner { display: block; }
+        @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+        .footer-link {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 14px;
+            color: var(--gray-600);
+        }
+        .footer-link a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .footer-link a:hover { text-decoration: underline; }
+        .back-home {
+            text-align: center;
+            margin-top: 16px;
+        }
+        .back-home a {
+            color: rgba(255,255,255,0.85);
+            text-decoration: none;
+            font-size: 14px;
+            transition: color 0.2s;
+        }
+        .back-home a:hover { color: #fff; }
+        /* 密码要求提示 */
+        .password-hints {
+            font-size: 12px;
+            color: var(--gray-600);
+            margin-top: -12px;
+            margin-bottom: 16px;
+            padding-left: 4px;
+            display: none;
+        }
+        .password-hints.show { display: block; }
+        .password-hints span {
+            display: block;
+            margin-top: 2px;
+            transition: color 0.2s;
+        }
+        .password-hints span.met { color: var(--success); }
+        .password-hints span i { margin-right: 4px; }
+    </style>
 </head>
 <body>
-<div class="container mt-5">
-    <div class="card mx-auto" style="max-width: 420px;">
-        <div class="card-body">
-            <h3 class="text-center mb-4">用户注册</h3>
+    <div class="register-wrapper">
+        <div class="register-card">
+            <div class="register-header">
+                <div class="icon-circle">
+                    <i class="bi bi-person-plus"></i>
+                </div>
+                <h3>创建账号</h3>
+                <p>注册数据挖掘平台，开始数据分析之旅</p>
+            </div>
+
             {% if message %}
-            <div class="alert alert-info">{{ message }}</div>
+            <div class="alert-custom {{ 'success' if '成功' in message else 'danger' }}">
+                <i class="bi bi-{{ 'check-circle' if '成功' in message else 'exclamation-triangle' }}"></i>
+                {{ message }}
+            </div>
             {% endif %}
-            <form method="post" action="/register">
-                <div class="mb-3">
-                    <label class="form-label">用户名</label>
-                    <input type="text" name="username" class="form-control" required>
+
+            <form method="post" action="/register" id="register-form" novalidate>
+                <!-- 用户名 -->
+                <div class="form-floating-custom">
+                    <input type="text" name="username" id="username"
+                           class="form-control" placeholder=" "
+                           value="{{ username or '' }}"
+                           autocomplete="username" required
+                           minlength="2" maxlength="50">
+                    <label for="username"><i class="bi bi-person"></i> 用户名</label>
+                    <div class="invalid-feedback-custom" id="username-feedback"></div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label">密码</label>
-                    <input type="password" name="password" class="form-control" required>
+
+                <!-- 密码 -->
+                <div class="form-floating-custom">
+                    <input type="password" name="password" id="password"
+                           class="form-control" placeholder=" "
+                           autocomplete="new-password" required
+                           minlength="6" maxlength="255">
+                    <label for="password"><i class="bi bi-lock"></i> 密码</label>
+                    <button type="button" class="toggle-password" data-target="password"
+                            title="显示/隐藏密码" tabindex="-1">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    <div class="invalid-feedback-custom" id="password-feedback"></div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label">确认密码</label>
-                    <input type="password" name="confirm_password" class="form-control" required>
+
+                <!-- 密码要求提示 -->
+                <div class="password-hints" id="password-hints">
+                    <span id="hint-length"><i class="bi bi-circle"></i> 至少 6 个字符</span>
+                    <span id="hint-letter"><i class="bi bi-circle"></i> 包含字母</span>
+                    <span id="hint-number"><i class="bi bi-circle"></i> 包含数字</span>
                 </div>
-                <button type="submit" class="btn btn-primary w-100">注册</button>
+
+                <!-- 密码强度 -->
+                <div class="password-strength" id="password-strength">
+                    <div class="strength-bar" id="strength-bar" style="width: 0;"></div>
+                    <div class="strength-label" id="strength-label"></div>
+                </div>
+
+                <!-- 确认密码 -->
+                <div class="form-floating-custom">
+                    <input type="password" name="confirm_password" id="confirm_password"
+                           class="form-control" placeholder=" "
+                           autocomplete="new-password" required>
+                    <label for="confirm_password"><i class="bi bi-lock-fill"></i> 确认密码</label>
+                    <button type="button" class="toggle-password" data-target="confirm_password"
+                            title="显示/隐藏密码" tabindex="-1">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    <div class="invalid-feedback-custom" id="confirm-feedback"></div>
+                    <div class="valid-feedback-custom" id="confirm-valid"></div>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-register" id="submit-btn">
+                    <span class="btn-text">注 册</span>
+                    <span class="spinner"></span>
+                </button>
             </form>
-            <div class="text-center mt-3">
-                <a href="/login">已有账号？去登录</a>
+
+            <div class="footer-link">
+                已有账号？<a href="/login">立即登录 →</a>
             </div>
         </div>
+        <div class="back-home">
+            <a href="/"><i class="bi bi-arrow-left"></i> 返回首页</a>
+        </div>
     </div>
-</div>
+
+    <script>
+    // ===== 密码显示切换 =====
+    document.querySelectorAll(".toggle-password").forEach(btn => {
+        btn.addEventListener("click", function() {
+            const input = document.getElementById(this.dataset.target);
+            const icon = this.querySelector("i");
+            if (input.type === "password") {
+                input.type = "text";
+                icon.classList.replace("bi-eye", "bi-eye-slash");
+            } else {
+                input.type = "password";
+                icon.classList.replace("bi-eye-slash", "bi-eye");
+            }
+        });
+    });
+
+    // ===== DOM 元素 =====
+    const form = document.getElementById("register-form");
+    const usernameEl = document.getElementById("username");
+    const passwordEl = document.getElementById("password");
+    const confirmEl = document.getElementById("confirm_password");
+    const submitBtn = document.getElementById("submit-btn");
+
+    // ===== 密码强度检测 =====
+    function checkPasswordStrength(pw) {
+        let score = 0;
+        if (pw.length >= 6)  score++;
+        if (pw.length >= 10) score++;
+        if (/[a-zA-Z]/.test(pw)) score++;
+        if (/[0-9]/.test(pw)) score++;
+        if (/[^a-zA-Z0-9]/.test(pw)) score++;
+
+        const bar = document.getElementById("strength-bar");
+        const label = document.getElementById("strength-label");
+        const strengthEl = document.getElementById("password-strength");
+
+        const levels = [
+            { width: 0,   color: "#e9ecef",  text: "" },
+            { width: 20,  color: "#dc3545",  text: "弱 - 太简单了" },
+            { width: 40,  color: "#f59e0b",  text: "一般 - 可以更强" },
+            { width: 60,  color: "#0d6efd",  text: "良好" },
+            { width: 80,  color: "#10b981",  text: "强" },
+            { width: 100, color: "#059669",  text: "非常强" },
+        ];
+
+        const level = levels[Math.min(score, 5)];
+        bar.style.width = level.width + "%";
+        bar.style.background = level.color;
+        label.textContent = level.text;
+        label.style.color = level.color;
+        strengthEl.classList.add("show");
+        return score;
+    }
+
+    // ===== 密码要求提示 =====
+    function updatePasswordHints(pw) {
+        const hints = document.getElementById("password-hints");
+        if (!pw) {
+            hints.classList.remove("show");
+            return;
+        }
+        hints.classList.add("show");
+
+        const setHint = (id, met) => {
+            const el = document.getElementById(id);
+            const icon = el.querySelector("i");
+            if (met) {
+                el.classList.add("met");
+                icon.classList.replace("bi-circle", "bi-check-circle-fill");
+            } else {
+                el.classList.remove("met");
+                icon.classList.replace("bi-check-circle-fill", "bi-circle");
+            }
+        };
+        setHint("hint-length", pw.length >= 6);
+        setHint("hint-letter", /[a-zA-Z]/.test(pw));
+        setHint("hint-number", /[0-9]/.test(pw));
+    }
+
+    passwordEl.addEventListener("input", function() {
+        updatePasswordHints(this.value);
+        checkPasswordStrength(this.value);
+        // 如果确认密码已填，实时校验一致性
+        if (confirmEl.value) checkPasswordMatch();
+    });
+
+    // ===== 确认密码实时校验 =====
+    function checkPasswordMatch() {
+        const fb = document.getElementById("confirm-feedback");
+        const vf = document.getElementById("confirm-valid");
+        if (!confirmEl.value) {
+            fb.classList.remove("show");
+            vf.classList.remove("show");
+            confirmEl.classList.remove("is-invalid", "is-valid");
+            return true;
+        }
+        if (confirmEl.value === passwordEl.value) {
+            fb.classList.remove("show");
+            vf.classList.add("show");
+            vf.textContent = "✓ 密码一致";
+            confirmEl.classList.remove("is-invalid");
+            confirmEl.classList.add("is-valid");
+            return true;
+        } else {
+            vf.classList.remove("show");
+            fb.classList.add("show");
+            fb.textContent = "两次输入的密码不一致";
+            confirmEl.classList.remove("is-valid");
+            confirmEl.classList.add("is-invalid");
+            return false;
+        }
+    }
+
+    confirmEl.addEventListener("input", checkPasswordMatch);
+
+    // ===== 显示/隐藏错误 =====
+    function showFieldError(input, feedbackId, msg) {
+        const fb = document.getElementById(feedbackId);
+        input.classList.add("is-invalid");
+        input.classList.remove("is-valid");
+        fb.textContent = msg;
+        fb.classList.add("show");
+    }
+    function clearFieldError(input, feedbackId) {
+        const fb = document.getElementById(feedbackId);
+        input.classList.remove("is-invalid");
+        fb.classList.remove("show");
+    }
+
+    // 实时清除错误
+    usernameEl.addEventListener("input", () => {
+        if (usernameEl.value.trim()) clearFieldError(usernameEl, "username-feedback");
+    });
+    passwordEl.addEventListener("input", () => {
+        if (passwordEl.value.trim()) clearFieldError(passwordEl, "password-feedback");
+    });
+
+    // ===== 表单提交验证 =====
+    form.addEventListener("submit", function(e) {
+        let valid = true;
+        const focusOrder = [];
+
+        // 1. 用户名验证
+        const uname = usernameEl.value.trim();
+        if (!uname) {
+            showFieldError(usernameEl, "username-feedback", "请输入用户名");
+            focusOrder.push(usernameEl);
+            valid = false;
+        } else if (uname.length < 2) {
+            showFieldError(usernameEl, "username-feedback", "用户名至少需要 2 个字符");
+            focusOrder.push(usernameEl);
+            valid = false;
+        } else {
+            clearFieldError(usernameEl, "username-feedback");
+        }
+
+        // 2. 密码验证
+        const pw = passwordEl.value;
+        if (!pw) {
+            showFieldError(passwordEl, "password-feedback", "请输入密码");
+            if (!focusOrder.length) focusOrder.push(passwordEl);
+            valid = false;
+        } else if (pw.length < 6) {
+            showFieldError(passwordEl, "password-feedback", "密码至少需要 6 个字符");
+            if (!focusOrder.length) focusOrder.push(passwordEl);
+            valid = false;
+        } else {
+            clearFieldError(passwordEl, "password-feedback");
+        }
+
+        // 3. 确认密码验证
+        if (!confirmEl.value) {
+            showFieldError(confirmEl, "confirm-feedback", "请再次输入密码");
+            if (!focusOrder.length) focusOrder.push(confirmEl);
+            valid = false;
+        } else if (confirmEl.value !== pw) {
+            showFieldError(confirmEl, "confirm-feedback", "两次输入的密码不一致");
+            if (!focusOrder.length) focusOrder.push(confirmEl);
+            valid = false;
+        } else {
+            clearFieldError(confirmEl, "confirm-feedback");
+        }
+
+        if (!valid) {
+            e.preventDefault();
+            if (focusOrder.length) focusOrder[0].focus();
+            return;
+        }
+
+        // 显示加载状态
+        submitBtn.classList.add("loading");
+        submitBtn.querySelector(".btn-text").textContent = "注册中...";
+    });
+    </script>
 </body>
 </html>

@@ -66,6 +66,9 @@
     <!-- 错误提示 -->
     <div id="error-msg" class="alert alert-danger mt-3" style="display:none;"></div>
 
+    <!-- 清洗结果 -->
+    <div id="clean-msg" class="alert alert-success mt-3" style="display:none;"></div>
+
     <!-- 工具栏 -->
     <div class="toolbar" id="toolbar">
         <div class="btn-group view-toggle me-auto" role="group">
@@ -73,6 +76,8 @@
             <button class="btn btn-outline-primary" data-view="chart">📊 图表</button>
             <button class="btn btn-outline-primary" data-view="stats">📈 统计</button>
         </div>
+        <button class="btn btn-outline-danger" id="clean-null-btn" title="删除含有空值的行">🗑 删除空值</button>
+        <button class="btn btn-outline-warning" id="clean-dup-btn" title="删除重复行">📋 删除重复</button>
         <div class="dropdown">
             <button class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown">⬇ 导出</button>
             <ul class="dropdown-menu">
@@ -370,6 +375,60 @@ function renderStats() {
 
     statsRow.innerHTML = html;
 }
+
+// ===== 数据清洗 =====
+async function doClean(action, label, btnEl) {
+    if (!currentData) return;
+    if (!confirm(`确定要${label}？`)) return;
+
+    btnEl.disabled = true;
+    const originalText = btnEl.textContent;
+    btnEl.textContent = "处理中...";
+    document.getElementById("clean-msg").style.display = "none";
+
+    try {
+        const resp = await fetch("/api/clean", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: action }),
+        });
+        const data = await resp.json();
+
+        if (!data.ok) {
+            showError(data.error);
+            return;
+        }
+
+        // 更新当前数据
+        currentData = data;
+        document.getElementById("file-info").textContent =
+            `📄 ${data.filename} · ${data.total_rows} 行 · ${data.columns.length} 列 (已清洗)`;
+
+        // 显示清洗结果
+        const msgEl = document.getElementById("clean-msg");
+        const removed = action === "drop_null" ? data.null_removed : data.dup_removed;
+        const removedLabel = action === "drop_null" ? "空值行" : "重复行";
+        msgEl.innerHTML = `✅ ${label}完成：原始 ${data.original_count} 行 → 删除${removedLabel} ${removed} 行 → <strong>最终 ${data.final_count} 行</strong>`;
+        msgEl.style.display = "block";
+
+        // 刷新视图
+        renderTable();
+        renderStats();
+        if (currentView === "chart") renderChart();
+    } catch (err) {
+        showError("清洗失败: " + err.message);
+    } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = originalText;
+    }
+}
+
+document.getElementById("clean-null-btn").addEventListener("click", function() {
+    doClean("drop_null", "删除空值行", this);
+});
+document.getElementById("clean-dup-btn").addEventListener("click", function() {
+    doClean("drop_dup", "删除重复行", this);
+});
 
 // ===== 导出 =====
 document.getElementById("export-csv").addEventListener("click", (e) => { e.preventDefault(); exportFile("csv"); });
