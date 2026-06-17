@@ -27,10 +27,50 @@
         #table-container { overflow-x: auto; }
         #chart-container { display: none; }
         #stats-container { display: none; }
+        #analysis-container { display: none; }
         .view-toggle .btn { margin-right: 4px; }
         .stat-card { text-align: center; }
         .stat-card .value { font-size: 24px; font-weight: 700; color: #0d6efd; }
         .stat-card .label { font-size: 13px; color: #6c757d; text-transform: none; }
+        .stat-card .detail { font-size: 11px; color: #adb5bd; }
+
+        /* 缺失值进度条 */
+        .missing-bar { height: 6px; border-radius: 3px; }
+        .missing-bar.high { background: #dc3545; }
+        .missing-bar.medium { background: #ffc107; }
+        .missing-bar.low { background: #28a745; }
+        .missing-bar.none { background: #198754; }
+
+        /* 相关性热力图 */
+        .heatmap-cell {
+            text-align: center; padding: 6px 10px; font-size: 13px; font-weight: 600;
+            min-width: 60px; border: 1px solid #dee2e6;
+        }
+        .heatmap-table { border-collapse: collapse; font-size: 13px; }
+        .heatmap-table th { text-align: center; padding: 6px 8px; background: #f8f9fa; font-size: 12px; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        /* 筛选面板 */
+        #filter-panel { display: none; }
+        #filter-panel.show { display: block; }
+        .filter-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+        .filter-row select, .filter-row input { width: auto !important; }
+
+        /* 分析卡片 */
+        .analysis-card { margin-bottom: 20px; }
+        .analysis-card .card-header { font-weight: 600; }
+
+        /* 图表选择器 */
+        .chart-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+
+        /* 分页控件 */
+        #pagination-btns .btn { min-width: 36px; }
+        #pagination-bar { background: #f8f9fa; padding: 8px 12px; border-radius: 8px; margin-top: 8px; }
+
+        /* 加载按钮 */
+        .btn .spinner-border { width: 14px; height: 14px; vertical-align: -2px; }
+
+        /* 筛选建议 */
+        .filter-val { position: relative; }
     </style>
 </head>
 <body>
@@ -75,11 +115,13 @@
             <button class="btn btn-outline-primary active" data-view="table">📋 表格</button>
             <button class="btn btn-outline-primary" data-view="chart">📊 图表</button>
             <button class="btn btn-outline-primary" data-view="stats">📈 统计</button>
+            <button class="btn btn-outline-primary" data-view="analysis">🔬 分析</button>
         </div>
-        <button class="btn btn-outline-danger" id="clean-null-btn" title="删除含有空值的行">🗑 删除空值</button>
-        <button class="btn btn-outline-warning" id="clean-dup-btn" title="删除重复行">📋 删除重复</button>
+        <button class="btn btn-sm btn-outline-secondary me-1" id="filter-toggle-btn" title="筛选与排序">🔍 筛选</button>
+        <button class="btn btn-outline-danger btn-sm me-1" id="clean-null-btn" title="删除含有空值的行">🗑 删除空值</button>
+        <button class="btn btn-outline-warning btn-sm me-1" id="clean-dup-btn" title="删除重复行">📋 删除重复</button>
         <div class="dropdown">
-            <button class="btn btn-success dropdown-toggle" data-bs-toggle="dropdown">⬇ 导出</button>
+            <button class="btn btn-success btn-sm dropdown-toggle" data-bs-toggle="dropdown">⬇ 导出</button>
             <ul class="dropdown-menu">
                 <li><a class="dropdown-item" href="#" id="export-csv">导出 CSV</a></li>
                 <li><a class="dropdown-item" href="#" id="export-xlsx">导出 Excel</a></li>
@@ -88,7 +130,32 @@
         <span class="text-muted ms-3 align-self-center" id="file-info"></span>
     </div>
 
-    <!-- 表格视图 -->
+    <!-- ===== 筛选面板（需求4）===== -->
+    <div id="filter-panel">
+        <div class="card mb-2 border-primary">
+            <div class="card-body py-2">
+                <div class="mb-2">
+                    <strong class="me-2">筛选条件:</strong>
+                    <div id="filter-conditions"></div>
+                    <button class="btn btn-sm btn-outline-secondary mt-1" id="add-filter-btn">+ 添加条件</button>
+                </div>
+                <hr class="my-1">
+                <div class="d-flex align-items-center mt-1">
+                    <strong class="me-2">排序:</strong>
+                    <select id="filter-sort-col" class="form-select form-select-sm me-2" style="width:auto;"></select>
+                    <select id="filter-sort-order" class="form-select form-select-sm me-2" style="width:auto;">
+                        <option value="asc">升序 ▲</option>
+                        <option value="desc">降序 ▼</option>
+                    </select>
+                    <button class="btn btn-sm btn-primary me-1" id="apply-filter-btn">应用</button>
+                    <button class="btn btn-sm btn-outline-danger" id="reset-filter-btn">重置</button>
+                    <span class="text-muted ms-2" id="filter-result-info" style="font-size:13px;"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 表格视图 ===== -->
     <div id="table-container">
         <div class="d-flex mb-2">
             <input type="text" class="form-control form-control-sm w-auto ms-auto" id="table-search" placeholder="搜索...">
@@ -98,21 +165,131 @@
             <tbody></tbody>
         </table>
         <p class="text-muted text-end" id="table-info"></p>
+        <!-- 分页控件 -->
+        <div class="d-flex justify-content-between align-items-center mt-2" id="pagination-bar" style="display:none;">
+            <div>
+                <select id="per-page-select" class="form-select form-select-sm" style="width:auto;display:inline;">
+                    <option value="20">20行/页</option>
+                    <option value="50" selected>50行/页</option>
+                    <option value="100">100行/页</option>
+                </select>
+            </div>
+            <div class="btn-group btn-group-sm" id="pagination-btns"></div>
+            <div class="text-muted" style="font-size:13px;" id="pagination-info"></div>
+        </div>
     </div>
 
-    <!-- 图表视图 -->
+    <!-- ===== 图表视图（需求5：增强版）===== -->
     <div id="chart-container">
-        <div class="mb-2 text-end">
+        <div class="chart-controls">
+            <span class="text-muted" style="font-size:13px;">X轴:</span>
+            <select id="chart-x-col" class="form-select form-select-sm" style="width:auto;"></select>
+            <span class="text-muted" style="font-size:13px;">Y轴:</span>
+            <select id="chart-y-col" class="form-select form-select-sm" style="width:auto;">
+                <option value="">(分类计数)</option>
+            </select>
+            <button class="btn btn-sm btn-primary" id="chart-refresh-btn">刷新图表</button>
+        </div>
+        <div class="mb-2">
             <button class="btn btn-sm btn-outline-secondary chart-type active" data-chart="bar">柱状图</button>
             <button class="btn btn-sm btn-outline-secondary chart-type" data-chart="line">折线图</button>
             <button class="btn btn-sm btn-outline-secondary chart-type" data-chart="pie">饼图</button>
+            <button class="btn btn-sm btn-outline-secondary chart-type" data-chart="scatter">散点图</button>
+            <button class="btn btn-sm btn-outline-secondary chart-type" data-chart="histogram">直方图</button>
         </div>
         <div style="max-height: 500px;"><canvas id="chart-canvas"></canvas></div>
     </div>
 
-    <!-- 统计视图 -->
+    <!-- ===== 统计视图（需求1+2：增强版）===== -->
     <div id="stats-container">
-        <div class="row" id="stats-row"></div>
+        <!-- 概览 -->
+        <h6 class="text-muted">📋 数据概览</h6>
+        <div class="row" id="stats-overview-row"></div>
+
+        <!-- 缺失值统计（需求1）-->
+        <h6 class="text-muted mt-3">🔍 字段缺失值统计</h6>
+        <div class="row" id="missing-stats-row"></div>
+
+        <!-- 数值统计（需求2）-->
+        <h6 class="text-muted mt-3">📐 数值字段统计</h6>
+        <div class="row" id="numeric-stats-row"></div>
+    </div>
+
+    <!-- ===== 分析视图（需求6：算法分析）===== -->
+    <div id="analysis-container">
+        <!-- 分类字段统计（需求3） -->
+        <div class="card analysis-card">
+            <div class="card-header">📊 分类字段统计</div>
+            <div class="card-body">
+                <div class="row mb-2">
+                    <div class="col-auto">
+                        <select id="cat-col-select" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-auto">
+                        <button class="btn btn-sm btn-primary" id="cat-analyze-btn">统计</button>
+                    </div>
+                </div>
+                <div id="cat-result" style="display:none;">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div style="max-height:350px;"><canvas id="cat-chart"></canvas></div>
+                        </div>
+                        <div class="col-md-6" style="max-height:350px;overflow-y:auto;">
+                            <table class="table table-sm table-hover" id="cat-table">
+                                <thead><tr><th>值</th><th>次数</th><th>占比</th></tr></thead>
+                                <tbody></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 相关性分析（需求6a） -->
+        <div class="card analysis-card">
+            <div class="card-header">🔗 相关性分析（Pearson 相关系数）</div>
+            <div class="card-body">
+                <button class="btn btn-sm btn-primary mb-2" id="corr-analyze-btn">生成相关性矩阵</button>
+                <div id="corr-result" style="display:none; overflow-x:auto;"></div>
+            </div>
+        </div>
+
+        <!-- 异常值检测（需求6b） -->
+        <div class="card analysis-card">
+            <div class="card-header">⚠️ 异常值检测（IQR 方法）</div>
+            <div class="card-body">
+                <div class="row mb-2">
+                    <div class="col-auto">
+                        <select id="outlier-col-select" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-auto">
+                        <button class="btn btn-sm btn-primary" id="outlier-detect-btn">检测异常值</button>
+                    </div>
+                </div>
+                <div id="outlier-result" style="display:none;"></div>
+            </div>
+        </div>
+
+        <!-- K-Means聚类（需求6c） -->
+        <div class="card analysis-card">
+            <div class="card-header">🎯 K-Means 聚类分析</div>
+            <div class="card-body">
+                <div class="row mb-2 align-items-end">
+                    <div class="col-auto">
+                        <label class="form-label mb-0" style="font-size:13px;">选择列（多选）:</label>
+                        <select id="cluster-cols-select" multiple class="form-select form-select-sm" style="min-height:80px;min-width:200px;"></select>
+                    </div>
+                    <div class="col-auto">
+                        <label class="form-label mb-0" style="font-size:13px;">聚类数 K:</label>
+                        <input id="cluster-k" type="number" value="3" min="2" max="10" class="form-control form-control-sm" style="width:80px;">
+                    </div>
+                    <div class="col-auto">
+                        <button class="btn btn-sm btn-primary" id="cluster-run-btn">执行聚类</button>
+                    </div>
+                </div>
+                <div id="cluster-result" style="display:none;"></div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -129,12 +306,32 @@ function escapeHtml(str) {
         .replace(/'/g, "&#39;");
 }
 
+function corrHeatmapColor(value) {
+    const absV = Math.abs(value);
+    let r, g, b;
+    if (value >= 0) {
+        r = g = Math.round(255 * (1 - absV));
+        b = 255;
+    } else {
+        r = 255;
+        g = b = Math.round(255 * (1 - absV));
+    }
+    return { bg: `rgb(${r},${g},${b})`, text: absV > 0.5 ? '#fff' : '#333' };
+}
+
 // ===== 全局状态 =====
 let currentData = null;
 let currentView = "table";
 let sortState = {};
 let chartInstance = null;
 let currentChartType = "bar";
+let catChartInstance = null;
+let clusterChartInstance = null;
+let filterConditions = [];
+let currentPage = 1;
+let totalPages = 1;
+let perPage = 50;
+let allRows = null;  // 全量数据缓存（用于前端排序/搜索，小数据集）
 
 // ===== 上传事件 =====
 const uploadZone = document.getElementById("upload-zone");
@@ -169,16 +366,17 @@ async function handleFile(file) {
         const data = await resp.json();
         document.getElementById("loading").style.display = "none";
 
-        if (!data.ok) {
-            showError(data.error);
-            return;
-        }
+        if (!data.ok) { showError(data.error); return; }
         currentData = data;
+        allRows = data.rows;  // 缓存预览数据
+        currentPage = 1;
         document.getElementById("toolbar").classList.add("show");
         document.getElementById("file-info").textContent = `📄 ${data.filename} · ${data.total_rows} 行 · ${data.columns.length} 列`;
+        resetFilterPanel();
         switchView("table");
-        renderTable();
+        renderTablePage(1);  // 使用分页渲染
         renderStats();
+        populateAllSelectors();
     } catch (err) {
         document.getElementById("loading").style.display = "none";
         showError("上传失败: " + err.message);
@@ -189,6 +387,70 @@ function showError(msg) {
     const el = document.getElementById("error-msg");
     el.textContent = msg;
     el.style.display = "block";
+    autoDismiss(el, 6000);
+}
+
+function showSuccess(el, msg) {
+    el.innerHTML = msg;
+    el.style.display = "block";
+    autoDismiss(el, 5000);
+}
+
+function autoDismiss(el, delay) {
+    clearTimeout(el._dismissTimer);
+    el._dismissTimer = setTimeout(() => { el.style.display = "none"; }, delay);
+}
+
+function setLoading(btn, loading) {
+    if (loading) {
+        btn._origText = btn.textContent;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>处理中...';
+    } else {
+        btn.disabled = false;
+        btn.textContent = btn._origText || btn.textContent;
+    }
+}
+
+// ===== 填充所有选择器 =====
+function populateAllSelectors() {
+    if (!currentData) return;
+    const { columns, numeric_columns, categorical_columns } = currentData;
+
+    // 图表选择器
+    const chartX = document.getElementById("chart-x-col");
+    const chartY = document.getElementById("chart-y-col");
+    chartX.innerHTML = columns.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    chartY.innerHTML = '<option value="">(分类计数)</option>' +
+        (numeric_columns || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+
+    // 自动选择：第一个非数值为X，第一个数值为Y
+    if (categorical_columns && categorical_columns.length > 0)
+        chartX.value = categorical_columns[0];
+    if (numeric_columns && numeric_columns.length > 0)
+        chartY.value = numeric_columns[0];
+
+    // 分类统计选择器
+    const catSel = document.getElementById("cat-col-select");
+    catSel.innerHTML = columns.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+
+    // 异常值检测选择器
+    const outlierSel = document.getElementById("outlier-col-select");
+    outlierSel.innerHTML = (numeric_columns || columns).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+
+    // 聚类列选择器
+    const clusterSel = document.getElementById("cluster-cols-select");
+    clusterSel.innerHTML = (numeric_columns || []).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    // 默认选中前几个
+    if (numeric_columns && numeric_columns.length >= 2) {
+        for (let i = 0; i < Math.min(numeric_columns.length, 3); i++)
+            clusterSel.options[i].selected = true;
+    }
+
+    // 筛选列选择器
+    const sortSel = document.getElementById("filter-sort-col");
+    sortSel.innerHTML = '<option value="">(不排序)</option>' +
+        columns.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
 }
 
 // ===== 视图切换 =====
@@ -205,14 +467,35 @@ function switchView(view) {
     document.getElementById("table-container").style.display = view === "table" ? "block" : "none";
     document.getElementById("chart-container").style.display = view === "chart" ? "block" : "none";
     document.getElementById("stats-container").style.display = view === "stats" ? "block" : "none";
+    document.getElementById("analysis-container").style.display = view === "analysis" ? "block" : "none";
+
+    // 筛选面板仅在表格视图显示
+    const fp = document.getElementById("filter-panel");
+    fp.classList.toggle("show", view === "table");
+
     if (view === "chart") renderChart();
     if (view === "stats") renderStats();
 }
 
-// ===== 表格渲染 =====
-function renderTable() {
+// ===== 表格渲染（带分页）=====
+async function renderTablePage(page) {
     if (!currentData) return;
-    const { columns, rows } = currentData;
+    currentPage = page;
+
+    try {
+        const resp = await fetch(`/api/data-page?page=${page}&per_page=${perPage}`);
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+
+        totalPages = data.total_pages;
+        allRows = data.rows;
+        renderTableRows(data.rows, data.columns, data.total_rows, data.total_pages, data.page);
+    } catch (err) {
+        showError("加载数据失败: " + err.message);
+    }
+}
+
+function renderTableRows(rows, columns, totalRows, totalPagesVal, page) {
     const thead = document.querySelector("#data-table thead");
     const tbody = document.querySelector("#data-table tbody");
 
@@ -224,15 +507,42 @@ function renderTable() {
         "<tr>" + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("") + "</tr>"
     ).join("");
 
+    const start = rows.length > 0 ? (page - 1) * perPage + 1 : 0;
+    const end = (page - 1) * perPage + rows.length;
     document.getElementById("table-info").textContent =
-        `显示前 ${rows.length} 行 / 共 ${currentData.total_rows} 行`;
+        `显示 ${start}-${end} 行 / 共 ${totalRows} 行`;
 
+    // 分页控件
+    const bar = document.getElementById("pagination-bar");
+    bar.style.display = totalPagesVal > 1 ? "flex" : "none";
+
+    let btnHtml = "";
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(1)" ${page <= 1 ? "disabled" : ""}>««</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(${page - 1})" ${page <= 1 ? "disabled" : ""}>«</button>`;
+
+    // 显示页码（最多9个）
+    const maxBtns = 9;
+    let startPage = Math.max(1, page - Math.floor(maxBtns / 2));
+    let endPage = Math.min(totalPagesVal, startPage + maxBtns - 1);
+    if (endPage - startPage < maxBtns - 1) startPage = Math.max(1, endPage - maxBtns + 1);
+
+    for (let p = startPage; p <= endPage; p++) {
+        btnHtml += `<button class="btn btn-sm ${p === page ? 'btn-primary' : 'btn-outline-secondary'}" onclick="renderTablePage(${p})">${p}</button>`;
+    }
+
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(${page + 1})" ${page >= totalPagesVal ? "disabled" : ""}>»</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(${totalPagesVal})" ${page >= totalPagesVal ? "disabled" : ""}>»»</button>`;
+
+    document.getElementById("pagination-btns").innerHTML = btnHtml;
+    document.getElementById("pagination-info").textContent = `第 ${page}/${totalPagesVal} 页`;
+
+    // 表头排序事件
     thead.querySelectorAll("th").forEach(th => {
-        th.addEventListener("click", () => sortTable(parseInt(th.dataset.col)));
+        th.addEventListener("click", () => sortTablePage(parseInt(th.dataset.col), rows, columns, totalRows, totalPagesVal, page));
     });
 }
 
-function sortTable(colIndex) {
+function sortTablePage(colIndex, rows, columns, totalRows, totalPagesVal, page) {
     const current = sortState[colIndex];
     const next = current === "asc" ? "desc" : current === "desc" ? null : "asc";
     sortState = {};
@@ -244,9 +554,9 @@ function sortTable(colIndex) {
         if (i === colIndex && next === "desc") th.classList.add("sort-desc");
     });
 
-    if (!next) { renderTable(); return; }
+    if (!next) { renderTableRows(rows, columns, totalRows, totalPagesVal, page); return; }
 
-    const sorted = [...currentData.rows].sort((a, b) => {
+    const sorted = [...rows].sort((a, b) => {
         const va = a[colIndex], vb = b[colIndex];
         if (va === null || va === undefined) return 1;
         if (vb === null || vb === undefined) return -1;
@@ -259,7 +569,13 @@ function sortTable(colIndex) {
     ).join("");
 }
 
-// 表格搜索
+// 每页行数切换
+document.getElementById("per-page-select").addEventListener("change", function() {
+    perPage = parseInt(this.value);
+    currentPage = 1;
+    renderTablePage(1);
+});
+
 document.getElementById("table-search").addEventListener("input", function() {
     const q = this.value.toLowerCase();
     document.querySelectorAll("#data-table tbody tr").forEach(tr => {
@@ -267,113 +583,540 @@ document.getElementById("table-search").addEventListener("input", function() {
     });
 });
 
-// ===== 图表渲染 =====
+// ===== 筛选面板（需求4）=====
+document.getElementById("filter-toggle-btn").addEventListener("click", function() {
+    const fp = document.getElementById("filter-panel");
+    fp.classList.toggle("show");
+});
+
+function resetFilterPanel() {
+    filterConditions = [];
+    document.getElementById("filter-conditions").innerHTML = "";
+    document.getElementById("filter-result-info").textContent = "";
+    document.getElementById("filter-sort-col").value = "";
+    document.getElementById("filter-sort-order").value = "asc";
+    currentPage = 1;
+}
+
+function createFilterRow() {
+    const cols = currentData.columns;
+    const uniqueId = 'filter-' + Date.now();
+    const row = document.createElement("div");
+    row.className = "filter-row";
+    row.innerHTML = `
+        <select class="form-select form-select-sm filter-col" style="width:auto;">${cols.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select>
+        <select class="form-select form-select-sm filter-op" style="width:auto;">
+            <option value="==">==</option>
+            <option value="!=">!=</option>
+            <option value=">">&gt;</option>
+            <option value="<">&lt;</option>
+            <option value=">=">&gt;=</option>
+            <option value="<=">&lt;=</option>
+            <option value="contains">包含</option>
+        </select>
+        <input type="text" class="form-control form-control-sm filter-val" placeholder="值..." style="width:120px;" list="${uniqueId}-list">
+        <datalist id="${uniqueId}-list"></datalist>
+        <button class="btn btn-sm btn-outline-danger filter-remove-btn">✕</button>
+    `;
+    row.querySelector(".filter-remove-btn").addEventListener("click", () => {
+        row.remove();
+        filterConditions = filterConditions.filter(c => c.row !== row);
+    });
+    // 列切换时加载建议值
+    const colSelect = row.querySelector(".filter-col");
+    const datalist = row.querySelector("datalist");
+    const loadSuggestions = async () => {
+        const col = colSelect.value;
+        try {
+            const resp = await fetch(`/api/column-values/${encodeURIComponent(col)}`);
+            const data = await resp.json();
+            if (data.ok && data.values) {
+                datalist.innerHTML = data.values.map(v => `<option value="${escapeHtml(v)}">`).join("");
+            }
+        } catch(e) { /* ignore */ }
+    };
+    colSelect.addEventListener("change", loadSuggestions);
+    // 初始加载
+    loadSuggestions();
+    return row;
+}
+
+document.getElementById("add-filter-btn").addEventListener("click", () => {
+    const row = createFilterRow();
+    document.getElementById("filter-conditions").appendChild(row);
+    const idx = filterConditions.length;
+    const cond = { row, idx };
+    filterConditions.push(cond);
+});
+
+document.getElementById("apply-filter-btn").addEventListener("click", applyFilter);
+document.getElementById("reset-filter-btn").addEventListener("click", () => {
+    resetFilterPanel();
+    if (currentData) {
+        renderTablePage(1);
+        document.getElementById("filter-panel").classList.remove("show");
+    }
+});
+
+async function applyFilter() {
+    if (!currentData) return;
+
+    // 收集当前筛选条件
+    const conditionEls = document.querySelectorAll("#filter-conditions .filter-row");
+    const conditions = [];
+    conditionEls.forEach(row => {
+        const col = row.querySelector(".filter-col").value;
+        const op = row.querySelector(".filter-op").value;
+        const val = row.querySelector(".filter-val").value;
+        if (val.trim()) conditions.push({ column: col, op, value: val.trim() });
+    });
+
+    const sort_by = document.getElementById("filter-sort-col").value;
+    const sort_order = document.getElementById("filter-sort-order").value;
+
+    try {
+        const resp = await fetch("/api/filter", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ conditions, sort_by, sort_order }),
+        });
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+
+        // 用筛选结果临时替换显示
+        renderTableRows(data.rows, data.columns, data.filtered_count, 1, 1);
+        document.getElementById("pagination-bar").style.display = "none";
+        document.getElementById("filter-result-info").textContent =
+            `筛选结果: ${data.filtered_count} 行（原始 ${data.original_count} 行）`;
+    } catch (err) {
+        showError("筛选失败: " + err.message);
+    }
+}
+
+// ===== 图表渲染（需求5：增强版）=====
 document.querySelectorAll(".chart-type").forEach(btn => {
     btn.addEventListener("click", function() {
         document.querySelectorAll(".chart-type").forEach(b => b.classList.remove("active"));
         this.classList.add("active");
         currentChartType = this.dataset.chart;
+
+        // 散点图：确保Y轴有数值列选中
+        const ySel = document.getElementById("chart-y-col");
+        const numCols = currentData?.numeric_columns || [];
+        if (currentChartType === "scatter" && numCols.length >= 2) {
+            // 至少需要X和Y都是数值列
+            document.getElementById("chart-x-col").value = numCols[0];
+            ySel.value = numCols[1];
+        }
+        if (currentChartType === "histogram") {
+            // 直方图只需要X轴，不需要Y轴
+            if (numCols.length > 0) document.getElementById("chart-x-col").value = numCols[0];
+            ySel.value = "";
+        }
+
         renderChart();
     });
 });
 
-function renderChart() {
+document.getElementById("chart-refresh-btn").addEventListener("click", renderChart);
+
+async function renderChart() {
     if (!currentData) return;
-    const { columns, dtypes, rows } = currentData;
 
-    const numIdx = dtypes.findIndex(d => d.includes("int") || d.includes("float"));
-    const labelIdx = dtypes.findIndex(d => !d.includes("int") && !d.includes("float"));
+    const xCol = document.getElementById("chart-x-col").value;
+    const yCol = document.getElementById("chart-y-col").value;
 
-    if (numIdx === -1) {
-        document.getElementById("chart-canvas").parentElement.innerHTML =
-            '<p class="text-center text-muted mt-5">没有数值列，无法生成图表</p>';
-        return;
-    }
-
-    // Restore canvas element if it was replaced
-    if (!document.getElementById("chart-canvas")) {
-        document.getElementById("chart-container").querySelector("div:last-child").innerHTML =
-            '<canvas id="chart-canvas"></canvas>';
-    }
-
-    const labels = rows.map(r => r[labelIdx >= 0 ? labelIdx : 0]);
-    const values = rows.map(r => r[numIdx]);
-
-    const ctx = document.getElementById("chart-canvas").getContext("2d");
-    if (chartInstance) chartInstance.destroy();
-
-    chartInstance = new Chart(ctx, {
-        type: currentChartType,
-        data: {
-            labels: labels,
-            datasets: [{
-                label: columns[numIdx],
-                data: values,
-                borderWidth: 2,
-                backgroundColor: currentChartType === "pie"
-                    ? labels.map((_, i) => `hsl(${i * 360 / labels.length}, 70%, 60%)`)
-                    : "rgba(13, 110, 253, 0.5)",
-                borderColor: "rgba(13, 110, 253, 1)",
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: true,
-            plugins: {
-                legend: { display: currentChartType === "pie" },
-            }
+    try {
+        const resp = await fetch("/api/chart-data", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ x_col: xCol, y_col: yCol || "", chart_type: currentChartType }),
+        });
+        const data = await resp.json();
+        if (!data.ok) {
+            document.getElementById("chart-canvas").parentElement.innerHTML =
+                `<p class="text-center text-muted mt-5">${escapeHtml(data.error)}</p>`;
+            return;
         }
-    });
+
+        // 确保 canvas 存在
+        const container = document.getElementById("chart-container").querySelector("div:last-child");
+        if (!document.getElementById("chart-canvas")) {
+            container.innerHTML = '<canvas id="chart-canvas"></canvas>';
+        }
+
+        const ctx = document.getElementById("chart-canvas").getContext("2d");
+        if (chartInstance) chartInstance.destroy();
+
+        const isPie = currentChartType === "pie";
+        const isScatter = currentChartType === "scatter";
+        const isHistogram = currentChartType === "histogram";
+
+        // 散点图特殊处理
+        if (isScatter && data.scatter_data) {
+            chartInstance = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: `${data.x_col} vs ${data.y_col}`,
+                        data: data.scatter_data,
+                        backgroundColor: 'rgba(13, 110, 253, 0.6)',
+                        borderColor: 'rgba(13, 110, 253, 1)',
+                        pointRadius: 5,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        title: { display: true, text: `${data.x_col} vs ${data.y_col} 散点图`, font: { size: 14 } }
+                    },
+                    scales: {
+                        x: { title: { display: true, text: data.x_col } },
+                        y: { title: { display: true, text: data.y_col } }
+                    }
+                }
+            });
+            return;
+        }
+
+        chartInstance = new Chart(ctx, {
+            type: isPie ? 'pie' : 'bar',
+            data: {
+                labels: data.labels,
+                datasets: [{
+                    label: data.is_categorical ? `${data.x_col} 计数` :
+                           isHistogram ? `${data.x_col} 频次` : `${data.y_col} (按${data.x_col})`,
+                    data: data.values,
+                    borderWidth: 2,
+                    backgroundColor: isPie
+                        ? data.labels.map((_, i) => `hsl(${i * 360 / data.labels.length}, 70%, 60%)`)
+                        : isHistogram
+                            ? data.values.map((_, i) => `hsl(${220 - i * 20}, 65%, 55%)`)
+                            : "rgba(13, 110, 253, 0.5)",
+                    borderColor: "rgba(13, 110, 253, 1)",
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                    legend: { display: isPie, position: 'right' },
+                    title: {
+                        display: true,
+                        text: isHistogram ? `${data.x_col} 分布直方图` :
+                              data.is_categorical ? `${data.x_col} 分类分布` : `${data.y_col} (按${data.x_col}聚合)`,
+                        font: { size: 14 }
+                    }
+                },
+                scales: isPie ? {} : { y: { beginAtZero: true } }
+            }
+        });
+    } catch (err) {
+        showError("图表加载失败: " + err.message);
+    }
 }
 
-// ===== 统计渲染 =====
+// ===== 统计渲染（需求1+2：增强版）=====
 function renderStats() {
     if (!currentData) return;
 
-    const statsRow = document.getElementById("stats-row");
-    let html = "";
+    const { total_rows, columns, stats, missing, filename } = currentData;
 
-    html += `
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card"><div class="card-body">
-            <div class="value">${currentData.total_rows}</div>
-            <div class="label">总行数</div>
-        </div></div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card"><div class="card-body">
-            <div class="value">${currentData.columns.length}</div>
-            <div class="label">总列数</div>
-        </div></div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card"><div class="card-body">
-            <div class="value">${currentData.preview_rows}</div>
-            <div class="label">预览行数</div>
-        </div></div>
-    </div>
-    <div class="col-md-3 mb-3">
-        <div class="card stat-card"><div class="card-body">
-            <div class="value" style="font-size:14px;">${escapeHtml(currentData.filename)}</div>
-            <div class="label">文件名</div>
-        </div></div>
-    </div>`;
+    // 概览卡片
+    let overviewHtml = `
+    <div class="col-md-3 mb-3"><div class="card stat-card"><div class="card-body">
+        <div class="value">${total_rows}</div><div class="label">总行数</div></div></div></div>
+    <div class="col-md-3 mb-3"><div class="card stat-card"><div class="card-body">
+        <div class="value">${columns.length}</div><div class="label">总列数</div></div></div></div>
+    <div class="col-md-3 mb-3"><div class="card stat-card"><div class="card-body">
+        <div class="value">${escapeHtml(filename)}</div><div class="label" style="font-size:11px;">文件名</div></div></div></div>
+    <div class="col-md-3 mb-3"><div class="card stat-card"><div class="card-body">
+        <div class="value">${Object.keys(stats).length}</div><div class="label">数值列数</div></div></div></div>`;
+    document.getElementById("stats-overview-row").innerHTML = overviewHtml;
 
-    const stats = currentData.stats || {};
-    for (const [col, s] of Object.entries(stats)) {
-        html += `
-        <div class="col-md-3 mb-3">
-            <div class="card stat-card"><div class="card-body">
-                <div class="label">${escapeHtml(col)}</div>
-                <div class="value">${s.mean}</div>
-                <small class="text-muted">
-                    min: ${s.min} / max: ${s.max} / 缺失: ${s.nulls}
-                </small>
-            </div></div>
-        </div>`;
+    // 缺失值统计（需求1：所有字段）
+    let missingHtml = "";
+    if (missing) {
+        for (const [col, m] of Object.entries(missing)) {
+            const colorClass = m.rate === 0 ? "none" : m.rate < 10 ? "low" : m.rate < 30 ? "medium" : "high";
+            missingHtml += `
+            <div class="col-md-3 mb-3">
+                <div class="card stat-card"><div class="card-body">
+                    <div class="label">${escapeHtml(col)}</div>
+                    <div class="value" style="font-size:20px;">${m.nulls} <small style="font-size:12px;color:#6c757d;">/ ${total_rows}</small></div>
+                    <div class="missing-bar ${colorClass}" style="width:100%;"></div>
+                    <div class="detail mt-1">缺失率: ${m.rate}%</div>
+                </div></div>
+            </div>`;
+        }
     }
+    document.getElementById("missing-stats-row").innerHTML = missingHtml || '<div class="col-12 text-muted">无数据</div>';
 
-    statsRow.innerHTML = html;
+    // 数值统计（需求2：增强版）
+    let numericHtml = "";
+    if (stats && Object.keys(stats).length > 0) {
+        for (const [col, s] of Object.entries(stats)) {
+            numericHtml += `
+            <div class="col-md-4 mb-3">
+                <div class="card stat-card"><div class="card-body">
+                    <div class="label" style="font-weight:600;">${escapeHtml(col)}</div>
+                    <div style="font-size:13px;color:#495057;">
+                        <div class="row mt-1">
+                            <div class="col-6 text-end">均值:</div><div class="col-6 text-start fw-bold">${s.mean}</div>
+                            <div class="col-6 text-end">中位数:</div><div class="col-6 text-start fw-bold">${s.median}</div>
+                            <div class="col-6 text-end">标准差:</div><div class="col-6 text-start fw-bold">${s.std}</div>
+                            <div class="col-6 text-end">最小值:</div><div class="col-6 text-start">${s.min}</div>
+                            <div class="col-6 text-end">最大值:</div><div class="col-6 text-start">${s.max}</div>
+                            <div class="col-6 text-end">Q1 / Q3:</div><div class="col-6 text-start">${s.q1} / ${s.q3}</div>
+                            <div class="col-6 text-end">缺失值:</div><div class="col-6 text-start">${s.nulls}</div>
+                        </div>
+                    </div>
+                </div></div>
+            </div>`;
+        }
+    } else {
+        numericHtml = '<div class="col-12 text-muted">无数值列</div>';
+    }
+    document.getElementById("numeric-stats-row").innerHTML = numericHtml;
+}
+
+// ===== 分析视图 =====
+
+// --- 需求3：分类字段统计 ---
+document.getElementById("cat-analyze-btn").addEventListener("click", analyzeCategorical);
+
+async function analyzeCategorical() {
+    const col = document.getElementById("cat-col-select").value;
+    if (!col) return;
+    const btn = document.getElementById("cat-analyze-btn");
+    setLoading(btn, true);
+    try {
+        const resp = await fetch(`/api/categorical/${encodeURIComponent(col)}`);
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+
+        document.getElementById("cat-result").style.display = "block";
+
+        // 渲染表格
+        const tbody = document.querySelector("#cat-table tbody");
+        tbody.innerHTML = data.counts.map(c => `
+            <tr><td>${escapeHtml(c.value)}</td><td>${c.count}</td><td>${c.rate}%</td></tr>
+        `).join("");
+
+        // 渲染图表
+        if (catChartInstance) catChartInstance.destroy();
+        const ctx = document.getElementById("cat-chart").getContext("2d");
+        catChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: data.counts.map(c => c.value),
+                datasets: [{
+                    label: `${data.column} 频次`,
+                    data: data.counts.map(c => c.count),
+                    backgroundColor: data.counts.map((_, i) => `hsl(${i * 360 / data.counts.length}, 65%, 55%)`),
+                    borderWidth: 1,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                indexAxis: 'y',
+                plugins: {
+                    legend: { display: false },
+                    title: { display: true, text: `${data.column} 分类统计 (${data.unique_count} 个唯一值)` }
+                },
+                scales: { x: { beginAtZero: true, ticks: { stepSize: 1 } } }
+            }
+        });
+    } catch (err) {
+        showError("分类统计失败: " + err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+// --- 需求6a：相关性分析 ---
+document.getElementById("corr-analyze-btn").addEventListener("click", analyzeCorrelation);
+
+async function analyzeCorrelation() {
+    const btn = document.getElementById("corr-analyze-btn");
+    setLoading(btn, true);
+    try {
+        const resp = await fetch("/api/correlation");
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+
+        const container = document.getElementById("corr-result");
+        container.style.display = "block";
+
+        const cols = data.columns;
+        let html = '<table class="heatmap-table"><thead><tr><th></th>';
+        cols.forEach(c => { html += `<th title="${escapeHtml(c)}">${escapeHtml(c.length > 8 ? c.substring(0,8)+'…' : c)}</th>`; });
+        html += '</tr></thead><tbody>';
+
+        data.matrix.forEach(row => {
+            html += `<tr><th style="text-align:right;padding-right:8px;background:#f8f9fa;">${escapeHtml(row.column.length > 8 ? row.column.substring(0,8)+'…' : row.column)}</th>`;
+            cols.forEach(c => {
+                const val = row.values[c];
+                const color = corrHeatmapColor(val);
+                html += `<td class="heatmap-cell" style="background:${color.bg};color:${color.text};">${val.toFixed(2)}</td>`;
+            });
+            html += '</tr>';
+        });
+        html += '</tbody></table>';
+        html += '<small class="text-muted mt-1 d-block">蓝色=正相关, 红色=负相关, 白色=无相关</small>';
+        container.innerHTML = html;
+    } catch (err) {
+        showError("相关性分析失败: " + err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+// --- 需求6b：异常值检测 ---
+document.getElementById("outlier-detect-btn").addEventListener("click", detectOutliers);
+
+async function detectOutliers() {
+    const col = document.getElementById("outlier-col-select").value;
+    if (!col) return;
+    const btn = document.getElementById("outlier-detect-btn");
+    setLoading(btn, true);
+    try {
+        const resp = await fetch(`/api/outliers/${encodeURIComponent(col)}`);
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+
+        const container = document.getElementById("outlier-result");
+        container.style.display = "block";
+
+        let html = `
+        <div class="row mb-2">
+            <div class="col-md-3"><div class="card stat-card bg-light"><div class="card-body py-2">
+                <div class="label">下界</div><div class="value" style="font-size:18px;color:#dc3545;">${data.lower_bound}</div>
+            </div></div></div>
+            <div class="col-md-3"><div class="card stat-card bg-light"><div class="card-body py-2">
+                <div class="label">上界</div><div class="value" style="font-size:18px;color:#dc3545;">${data.upper_bound}</div>
+            </div></div></div>
+            <div class="col-md-3"><div class="card stat-card bg-light"><div class="card-body py-2">
+                <div class="label">IQR</div><div class="value" style="font-size:18px;">${data.IQR}</div>
+            </div></div></div>
+            <div class="col-md-3"><div class="card stat-card bg-light"><div class="card-body py-2">
+                <div class="label">异常值数量</div><div class="value" style="font-size:18px;color:${data.outlier_count > 0 ? '#dc3545' : '#198754'};">${data.outlier_count} <small style="font-size:12px;">/ ${data.total_count} (${data.outlier_rate}%)</small></div>
+            </div></div></div>
+        </div>`;
+
+        if (data.outlier_rows.length > 0) {
+            html += '<h6 class="mt-2">异常数据预览 (前20行):</h6>';
+            html += '<div style="overflow-x:auto;"><table class="table table-sm table-hover"><thead><tr>';
+            data.columns.forEach(c => { html += `<th>${escapeHtml(c)}</th>`; });
+            html += '</tr></thead><tbody>';
+            data.outlier_rows.forEach(row => {
+                html += '<tr>' + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("") + '</tr>';
+            });
+            html += '</tbody></table></div>';
+        } else {
+            html += '<p class="text-success mt-2">✅ 未检测到异常值</p>';
+        }
+
+        container.innerHTML = html;
+    } catch (err) {
+        showError("异常值检测失败: " + err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+// --- 需求6c：K-Means 聚类 ---
+document.getElementById("cluster-run-btn").addEventListener("click", runClustering);
+
+async function runClustering() {
+    const k = parseInt(document.getElementById("cluster-k").value) || 3;
+    const sel = document.getElementById("cluster-cols-select");
+    const selectedCols = Array.from(sel.selectedOptions).map(o => o.value);
+
+    if (selectedCols.length < 2) {
+        showError("请至少选择2个数值列进行聚类");
+        return;
+    }
+    const btn = document.getElementById("cluster-run-btn");
+    setLoading(btn, true);
+    try {
+        const resp = await fetch("/api/cluster", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ k, columns: selectedCols }),
+        });
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+
+        const container = document.getElementById("cluster-result");
+        container.style.display = "block";
+
+        let html = `<p><strong>聚类数 K = ${data.k}</strong> · 总数据行: ${data.total_rows} · Inertia: ${data.inertia}</p>`;
+
+        // 聚类大小表格
+        html += '<h6>各聚类大小:</h6>';
+        html += '<table class="table table-sm w-auto"><thead><tr><th>聚类</th><th>数量</th></tr></thead><tbody>';
+        data.cluster_sizes.forEach(cs => {
+            html += `<tr><td>聚类 ${cs.cluster}</td><td>${cs.size}</td></tr>`;
+        });
+        html += '</tbody></table>';
+
+        // 聚类中心
+        html += '<h6>聚类中心:</h6>';
+        html += '<div style="overflow-x:auto;"><table class="table table-sm"><thead><tr><th>聚类</th>';
+        data.columns.forEach(c => { html += `<th>${escapeHtml(c)}</th>`; });
+        html += '<th>大小</th></tr></thead><tbody>';
+        data.centroids.forEach(cent => {
+            html += `<tr><td><strong>聚类 ${cent.cluster}</strong></td>`;
+            data.columns.forEach(c => { html += `<td>${cent[c]}</td>`; });
+            html += `<td>${cent.size}</td></tr>`;
+        });
+        html += '</tbody></table></div>';
+
+        // 聚类大小柱状图
+        html += '<div style="max-height:250px;max-width:400px;"><canvas id="cluster-size-chart"></canvas></div>';
+
+        // 预览数据
+        html += '<h6 class="mt-2">聚类结果预览 (前50行):</h6>';
+        html += '<div style="overflow-x:auto;"><table class="table table-sm"><thead><tr>';
+        data.preview_columns.forEach(c => { html += `<th>${escapeHtml(c)}</th>`; });
+        html += '</tr></thead><tbody>';
+        data.preview_rows.forEach(row => {
+            html += '<tr>' + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("") + '</tr>';
+        });
+        html += '</tbody></table></div>';
+
+        container.innerHTML = html;
+
+        // 渲染聚类大小图
+        setTimeout(() => {
+            const chartCanvas = document.getElementById("cluster-size-chart");
+            if (!chartCanvas) return;
+            if (clusterChartInstance) clusterChartInstance.destroy();
+            clusterChartInstance = new Chart(chartCanvas, {
+                type: 'bar',
+                data: {
+                    labels: data.cluster_sizes.map(cs => `聚类 ${cs.cluster}`),
+                    datasets: [{
+                        label: '聚类大小',
+                        data: data.cluster_sizes.map(cs => cs.size),
+                        backgroundColor: data.cluster_sizes.map((_, i) => `hsl(${i * 360 / data.k}, 65%, 55%)`),
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false }, title: { display: true, text: 'K-Means 聚类大小分布' } },
+                    scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                }
+            });
+        }, 100);
+    } catch (err) {
+        showError("聚类分析失败: " + err.message);
+    } finally {
+        setLoading(btn, false);
+    }
 }
 
 // ===== 数据清洗 =====
@@ -394,25 +1137,22 @@ async function doClean(action, label, btnEl) {
         });
         const data = await resp.json();
 
-        if (!data.ok) {
-            showError(data.error);
-            return;
-        }
+        if (!data.ok) { showError(data.error); return; }
 
-        // 更新当前数据
         currentData = data;
+        allRows = data.rows;
+        currentPage = 1;
         document.getElementById("file-info").textContent =
             `📄 ${data.filename} · ${data.total_rows} 行 · ${data.columns.length} 列 (已清洗)`;
 
-        // 显示清洗结果
-        const msgEl = document.getElementById("clean-msg");
         const removed = action === "drop_null" ? data.null_removed : data.dup_removed;
         const removedLabel = action === "drop_null" ? "空值行" : "重复行";
-        msgEl.innerHTML = `✅ ${label}完成：原始 ${data.original_count} 行 → 删除${removedLabel} ${removed} 行 → <strong>最终 ${data.final_count} 行</strong>`;
-        msgEl.style.display = "block";
+        showSuccess(document.getElementById("clean-msg"),
+            `✅ ${label}完成：原始 ${data.original_count} 行 → 删除${removedLabel} ${removed} 行 → <strong>最终 ${data.final_count} 行</strong>`);
 
-        // 刷新视图
-        renderTable();
+        resetFilterPanel();
+        populateAllSelectors();
+        renderTablePage(1);
         renderStats();
         if (currentView === "chart") renderChart();
     } catch (err) {

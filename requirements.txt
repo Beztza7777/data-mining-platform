@@ -2,3 +2,6 @@ flask
 pymysql
 pandas
 openpyxl
+scikit-learn
+scipy
+numpy
