@@ -176,6 +176,8 @@ def register():
         # 服务器端验证：检查空值
         if not username or not password:
             return render_template("register.html", message="用户名和密码不能为空")
+        if len(password) < 6:
+            return render_template("register.html", message="密码长度至少 6 位")
         if password != confirm_password:
             return render_template("register.html", message="两次输入的密码不一致")
         try:
@@ -228,14 +230,14 @@ def api_upload():
 
     file = request.files.get("file")
     if not file or file.filename == "":
-        return {"ok": False, "error": "未选择文件"}
+        return {"ok": False, "error": "未选择文件"}, 400
 
     # 检查文件大小
     file.seek(0, 2)
     size = file.tell()
     file.seek(0)
     if size > MAX_FILE_SIZE:
-        return {"ok": False, "error": f"文件过大，上限 10MB，当前文件 {size / 1024 / 1024:.1f}MB"}
+        return {"ok": False, "error": f"文件过大，上限 10MB，当前文件 {size / 1024 / 1024:.1f}MB"}, 400
 
     # 将文件内容读入内存缓存，避免读两遍
     file_bytes = io.BytesIO(file.read())
@@ -243,14 +245,14 @@ def api_upload():
     # 解析文件获取预览数据和统计
     ok, result = parse_file(io.BytesIO(file_bytes.getvalue()), file.filename)
     if not ok:
-        return {"ok": False, "error": result}
+        return {"ok": False, "error": result}, 400
 
     # 从缓存重新读取全量数据存入 session
     try:
         ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
         parser = PARSERS.get(ext)
         if not parser:
-            return {"ok": False, "error": "不支持的文件格式"}
+            return {"ok": False, "error": "不支持的文件格式"}, 400
 
         df_all = parser(io.BytesIO(file_bytes.getvalue()))
         df_all = sanitize_dataframe(df_all)
@@ -267,7 +269,7 @@ def api_upload():
         }
     except Exception as e:
         log.exception("文件写入缓存失败: %s", file.filename)
-        return {"ok": False, "error": f"文件写入缓存失败: {str(e)}"}
+        return {"ok": False, "error": f"文件写入缓存失败: {str(e)}"}, 500
 
     result["ok"] = True
     return result
