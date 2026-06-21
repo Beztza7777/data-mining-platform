@@ -166,10 +166,7 @@ def build_stats_and_missing(df):
 def index():
     if "username" in session:
         return render_template("index.html", username=session["username"])
-    return """
-    <h1>首页</h1>
-    <a href="/login">登录</a> | <a href="/register">注册</a>
-    """
+    return render_template("landing.html")
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
