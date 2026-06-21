@@ -4,19 +4,60 @@ import pandas as pd
 import numpy as np
 import io
 import json
+import os
+import logging
+from contextlib import contextmanager
+from werkzeug.security import generate_password_hash, check_password_hash
+
+# ---- 日志配置 ----
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+log = logging.getLogger(__name__)
+
 app = Flask(__name__)
-app.secret_key = "exam_secret_key_2024"
+app.secret_key = os.environ.get("SECRET_KEY", "exam_secret_key_change_me")
+app.permanent_session_lifetime = 3600  # session 1小时过期
+
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
 ALLOWED_EXTENSIONS = {"csv", "xls", "xlsx", "json", "txt", "tsv"}
+
+# 文件解析器映射（消除重复代码）
+PARSERS = {
+    "csv":  lambda f: pd.read_csv(f),
+    "xls":  lambda f: pd.read_excel(f),
+    "xlsx": lambda f: pd.read_excel(f),
+    "json": lambda f: pd.read_json(f),
+    "txt":  lambda f: pd.read_csv(f, sep="\t"),
+    "tsv":  lambda f: pd.read_csv(f, sep="\t"),
+}
+
 def get_db():
     return pymysql.connect(
-        host="127.0.0.1",
-        port=3306,
-        user="root",
-        password="adny",
-        database="exam",
-        charset="utf8mb4"
+        host=os.environ.get("DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("DB_PORT", "3306")),
+        user=os.environ.get("DB_USER", "root"),
+        password=os.environ.get("DB_PASSWORD", "adny"),
+        database=os.environ.get("DB_NAME", "exam"),
+        charset="utf8mb4",
     )
+
+
+@contextmanager
+def get_cursor():
+    """数据库游标上下文管理器 —— 自动 commit / rollback / close"""
+    db = get_db()
+    cursor = db.cursor()
+    try:
+        yield db, cursor
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        cursor.close()
+        db.close()
 
 def sanitize_dataframe(df):
     """将 datetime 列转为字符串，并将 NaN 替换为 None（JSON 可序列化）"""
@@ -36,18 +77,14 @@ def parse_file(file_stream, filename):
     if ext not in ALLOWED_EXTENSIONS:
         return False, "不支持的文件格式，支持: csv, xls, xlsx, json, txt, tsv"
 
+    parser = PARSERS.get(ext)
+    if not parser:
+        return False, "不支持的文件格式"
+
     try:
-        if ext == "csv":
-            df = pd.read_csv(file_stream)
-        elif ext in ("xls", "xlsx"):
-            df = pd.read_excel(file_stream)
-        elif ext == "json":
-            df = pd.read_json(file_stream)
-        elif ext in ("txt", "tsv"):
-            df = pd.read_csv(file_stream, sep="\t")
-        else:
-            return False, "不支持的文件格式"
+        df = parser(file_stream)
     except Exception as e:
+        log.exception("文件解析失败: %s", filename)
         return False, f"文件解析失败: {str(e)}"
 
     # 将 Timestamp 等非 JSON 类型转换为字符串，NaN 替换为 None
@@ -58,43 +95,10 @@ def parse_file(file_stream, filename):
 
     all_rows = df.values.tolist()
     total_rows = len(all_rows)
-    # 预览行数：大于20行、小于50行
     preview_rows = min(total_rows, 50)
 
-    # 需求1：统计每个字段的缺失值数量（所有列）
-    missing = {}
-    for col in df.columns:
-        null_count = int(df[col].isna().sum())
-        missing[str(col)] = {
-            "nulls": null_count,
-            "rate": round(null_count / total_rows * 100, 2) if total_rows > 0 else 0,
-        }
-
-    # 需求2：统计数值型字段的最大值、最小值、平均值（增强版：+中位数、标准差、四分位数）
-    numeric_cols = df.select_dtypes(include=["int64", "float64"]).columns
-    stats = {}
-    for col in numeric_cols:
-        col_data = df[col].dropna()
-        if len(col_data) > 0:
-            stats[str(col)] = {
-                "min": round(float(col_data.min()), 2),
-                "max": round(float(col_data.max()), 2),
-                "mean": round(float(col_data.mean()), 2),
-                "median": round(float(col_data.median()), 2),
-                "std": round(float(col_data.std()), 2),
-                "q1": round(float(col_data.quantile(0.25)), 2),
-                "q3": round(float(col_data.quantile(0.75)), 2),
-                "nulls": int(df[col].isna().sum()),
-            }
-
-    # 识别数值列和分类列（用于前端下拉选择器）
-    numeric_column_names = [str(c) for c in numeric_cols]
-    categorical_cols = []
-    for col in df.columns:
-        if df[col].dtype == "object":
-            categorical_cols.append(str(col))
-        elif df[col].dtype in ("int64", "float64") and df[col].nunique() <= 15:
-            categorical_cols.append(str(col))
+    # 复用 build_stats_and_missing，消除重复代码
+    stats, missing, numeric_column_names, categorical_cols = build_stats_and_missing(df)
 
     return True, {
         "filename": filename,
@@ -177,32 +181,21 @@ def register():
             return render_template("register.html", message="用户名和密码不能为空")
         if password != confirm_password:
             return render_template("register.html", message="两次输入的密码不一致")
-        db = None
-        cursor = None
         try:
-            db = get_db()
-            cursor = db.cursor()
-            sql = "insert into users(username,password) values(%s,%s)"
-            cursor.execute(sql, (username, password))
-            db.commit()
+            with get_cursor() as (db, cursor):
+                hashed = generate_password_hash(password)
+                sql = "insert into users(username,password) values(%s,%s)"
+                cursor.execute(sql, (username, hashed))
             return render_template("register.html", message="注册成功")
         except pymysql.err.IntegrityError:
-            if db:
-                db.rollback()
             return render_template("register.html", message="用户名已存在")
         except pymysql.err.OperationalError:
             return render_template("register.html", message="数据库连接失败，请检查MySQL是否启动")
         except pymysql.err.ProgrammingError:
             return render_template("register.html", message="数据表不存在，请先执行init.sql初始化数据库")
         except Exception:
-            if db:
-                db.rollback()
+            log.exception("注册失败: %s", username)
             return render_template("register.html", message="注册失败，请稍后再试")
-        finally:
-            if cursor:
-                cursor.close()
-            if db:
-                db.close()
     return render_template("register.html")
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -211,18 +204,15 @@ def login():
         password = request.form.get("password", "").strip()
         if not username or not password:
             return render_template("login.html", message="用户名和密码不能为空")
-        db = None
-        cursor = None
         try:
-            db = get_db()
-            cursor = db.cursor()
-            sql = "select password from users where username=%s"
-            cursor.execute(sql, (username,))
-            row = cursor.fetchone()
-            if row is None:
-                return render_template("login.html", message="用户名不存在")
-            if row[0] != password:
-                return render_template("login.html", message="密码错误")
+            with get_cursor() as (db, cursor):
+                sql = "select password from users where username=%s"
+                cursor.execute(sql, (username,))
+                row = cursor.fetchone()
+                if row is None:
+                    return render_template("login.html", message="用户名不存在")
+                if not check_password_hash(row[0], password):
+                    return render_template("login.html", message="密码错误")
             session["username"] = username
             return redirect("/")
         except pymysql.err.OperationalError:
@@ -230,12 +220,8 @@ def login():
         except pymysql.err.ProgrammingError:
             return render_template("login.html", message="数据表不存在，请先执行init.sql初始化数据库")
         except Exception:
+            log.exception("登录失败: %s", username)
             return render_template("login.html", message="登录失败，请稍后再试")
-        finally:
-            if cursor:
-                cursor.close()
-            if db:
-                db.close()
     return render_template("login.html")
 
 @app.route("/api/upload", methods=["POST"])
@@ -254,25 +240,22 @@ def api_upload():
     if size > MAX_FILE_SIZE:
         return {"ok": False, "error": f"文件过大，上限 10MB，当前文件 {size / 1024 / 1024:.1f}MB"}
 
+    # 将文件内容读入内存缓存，避免读两遍
+    file_bytes = io.BytesIO(file.read())
+
     # 解析文件获取预览数据和统计
-    ok, result = parse_file(file.stream, file.filename)
+    ok, result = parse_file(io.BytesIO(file_bytes.getvalue()), file.filename)
     if not ok:
         return {"ok": False, "error": result}
 
-    # 重新读取全量数据存入 session
+    # 从缓存重新读取全量数据存入 session
     try:
         ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-        file.stream.seek(0)
-        if ext == "csv":
-            df_all = pd.read_csv(file.stream)
-        elif ext in ("xls", "xlsx"):
-            df_all = pd.read_excel(file.stream)
-        elif ext == "json":
-            df_all = pd.read_json(file.stream)
-        else:
-            df_all = pd.read_csv(file.stream, sep="\t")
+        parser = PARSERS.get(ext)
+        if not parser:
+            return {"ok": False, "error": "不支持的文件格式"}
 
-        # 处理 datetime 和 NaN（与 parse_file 保持一致）
+        df_all = parser(io.BytesIO(file_bytes.getvalue()))
         df_all = sanitize_dataframe(df_all)
 
         session["data"] = {
@@ -286,6 +269,7 @@ def api_upload():
             "categorical_columns": result["categorical_columns"],
         }
     except Exception as e:
+        log.exception("文件写入缓存失败: %s", file.filename)
         return {"ok": False, "error": f"文件写入缓存失败: {str(e)}"}
 
     result["ok"] = True
@@ -737,7 +721,7 @@ def api_cluster():
         return {"ok": False, "error": "请安装 scikit-learn: pip install scikit-learn"}, 500
 
     body = request.json or {}
-    k = int(body.get("k", 3))
+    k = min(max(int(body.get("k", 3)), 2), 10)  # 限制 k 在 2-10
     selected_cols = body.get("columns", [])
 
     # 如果未指定列，使用所有数值列
@@ -916,4 +900,4 @@ def logout():
     return redirect("/")
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG", "0") == "1")
