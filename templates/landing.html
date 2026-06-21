@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据挖掘平台 — 智能数据分析</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --accent: #e94560;
+            --accent-hover: #ff6b81;
+            --text: #e2e8f0;
+            --text2: #94a3b8;
+            --text3: #64748b;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        /* Navbar */
+        .navbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 32px;
+            border-bottom: 1px solid var(--border);
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(10px);
+            position: sticky; top: 0; z-index: 100;
+        }
+        .navbar-brand { font-size: 18px; font-weight: 700; color: var(--accent); text-decoration: none; }
+        .navbar-links { display: flex; gap: 16px; align-items: center; }
+        .navbar-links a { color: var(--text2); text-decoration: none; font-size: 14px; transition: color 0.2s; }
+        .navbar-links a:hover { color: var(--text); }
+        .btn { display: inline-block; padding: 10px 24px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; border: none; transition: all 0.2s; }
+        .btn-primary { background: var(--accent); color: #fff; }
+        .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); box-shadow: 0 4px 20px rgba(233,69,96,0.35); }
+        .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+        .btn-outline:hover { border-color: var(--text2); background: var(--card); }
+
+        /* Hero */
+        .hero {
+            flex: 1;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; padding: 80px 24px 60px;
+            max-width: 780px; margin: 0 auto;
+        }
+        .hero-icon { font-size: 64px; margin-bottom: 20px; }
+        .hero h1 { font-size: 36px; font-weight: 800; color: var(--text); margin-bottom: 12px; letter-spacing: -0.5px; }
+        .hero .tagline { font-size: 16px; color: var(--text2); margin-bottom: 32px; letter-spacing: 2px; }
+        .hero .actions { display: flex; gap: 12px; margin-bottom: 48px; }
+
+        /* Feature cards */
+        .features {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 16px;
+            width: 100%;
+            max-width: 600px;
+        }
+        .feature-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 24px 16px;
+            text-align: center;
+            transition: border-color 0.2s;
+        }
+        .feature-card:hover { border-color: var(--accent); }
+        .feature-card .num { font-size: 28px; font-weight: 800; color: var(--accent); margin-bottom: 4px; }
+        .feature-card .label { font-size: 13px; color: var(--text3); }
+
+        /* Footer link */
+        .hero .footer-link { margin-top: 36px; font-size: 14px; color: var(--text3); }
+        .hero .footer-link a { color: var(--accent); text-decoration: none; font-weight: 600; }
+        .hero .footer-link a:hover { text-decoration: underline; }
+
+        @media (max-width: 640px) {
+            .hero h1 { font-size: 26px; }
+            .features { grid-template-columns: 1fr; max-width: 280px; }
+            .hero { padding: 40px 16px 40px; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="navbar-brand">📊 数据挖掘平台</a>
+        <div class="navbar-links">
+            <a href="/login">登录</a>
+            <a href="/register" class="btn btn-primary">免费注册</a>
+        </div>
+    </nav>
+
+    <section class="hero">
+        <div class="hero-icon">📊</div>
+        <h1>数据挖掘平台</h1>
+        <p class="tagline">上传 · 分析 · 可视化 · 导出</p>
+        <div class="actions">
+            <a href="/register" class="btn btn-primary">立即开始</a>
+            <a href="#features" class="btn btn-outline">了解更多 ↓</a>
+        </div>
+
+        <div class="features" id="features">
+            <div class="feature-card">
+                <div class="num">6</div>
+                <div class="label">支持格式</div>
+            </div>
+            <div class="feature-card">
+                <div class="num">5</div>
+                <div class="label">图表类型</div>
+            </div>
+            <div class="feature-card">
+                <div class="num">K-Means</div>
+                <div class="label">算法分析</div>
+            </div>
+        </div>
+
+        <p class="footer-link">
+            已有账号？<a href="/login">立即登录 →</a>
+        </p>
+    </section>
+</body>
+</html>
