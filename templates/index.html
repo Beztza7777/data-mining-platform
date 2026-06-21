@@ -487,6 +487,8 @@ async function handleFile(file) {
         currentPage = 1;
         document.getElementById("toolbar").classList.add("show");
         document.getElementById("file-info").textContent = `📄 ${data.filename} · ${data.total_rows} 行 · ${data.columns.length} 列`;
+        searchMode = false;
+        document.getElementById("table-search").value = "";
         resetFilterPanel();
         switchView("table");
         renderTablePage(1);  // 使用分页渲染
@@ -696,21 +698,47 @@ document.getElementById("pagination-btns").addEventListener("click", function(e)
 document.getElementById("per-page-select").addEventListener("change", function() {
     perPage = parseInt(this.value);
     currentPage = 1;
+    searchMode = false;
+    document.getElementById("table-search").value = "";
     renderTablePage(1);
 });
 
-// 搜索防抖 (300ms)
+// 搜索防抖 (300ms) — 调用后端 API 搜索全量数据
 let searchTimer = null;
+let searchMode = false;
 document.getElementById("table-search").addEventListener("input", function() {
     const input = this;
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-        const q = input.value.toLowerCase();
-        document.querySelectorAll("#data-table tbody tr").forEach(tr => {
-            tr.style.display = tr.textContent.toLowerCase().includes(q) ? "" : "none";
-        });
+    searchTimer = setTimeout(async () => {
+        const q = input.value.trim();
+        if (!q) {
+            searchMode = false;
+            renderTablePage(1);
+            return;
+        }
+        searchMode = true;
+        try {
+            const resp = await fetch(`/api/search?q=${encodeURIComponent(q)}&page=1&per_page=${perPage}`);
+            const data = await resp.json();
+            if (data.ok) {
+                renderSearchResults(data);
+            }
+        } catch (e) { /* ignore */ }
     }, 300);
 });
+
+function renderSearchResults(data) {
+    let html = "";
+    data.rows.forEach(row => {
+        html += "<tr>";
+        row.forEach(cell => html += `<td>${escapeHtml(String(cell ?? ""))}</td>`);
+        html += "</tr>";
+    });
+    document.getElementById("data-table").querySelector("tbody").innerHTML = html || '<tr><td colspan="99" class="text-center text-muted">无匹配结果</td></tr>';
+    document.getElementById("table-info").textContent = `搜索 "${escapeHtml(data.query)}" — 共 ${data.total_rows} 条`;
+    // 搜索模式下隐藏分页（或后续扩展分页搜索）
+    document.getElementById("pagination-bar").style.display = "none";
+}
 
 // ===== 筛选面板（需求4）=====
 document.getElementById("filter-toggle-btn").addEventListener("click", function() {

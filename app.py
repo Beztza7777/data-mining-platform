@@ -5,6 +5,9 @@ import numpy as np
 import io
 import json
 import os
+import uuid
+import time
+import glob
 import logging
 from contextlib import contextmanager
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -22,6 +25,44 @@ app.permanent_session_lifetime = 3600  # session 1小时过期
 
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
 ALLOWED_EXTENSIONS = {"csv", "xls", "xlsx", "json", "txt", "tsv"}
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp_data")
+
+def _ensure_data_dir():
+    os.makedirs(DATA_DIR, exist_ok=True)
+
+def _cleanup_old_files():
+    """删除超过 1 小时的旧临时数据文件"""
+    now = time.time()
+    for f in glob.glob(os.path.join(DATA_DIR, "*.json")):
+        if now - os.path.getmtime(f) > 3600:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+def save_session_data(data_dict):
+    """将数据集保存到服务端临时文件，session 只存 key + 元数据"""
+    _ensure_data_dir()
+    key = session.get("data_key")
+    if not key:
+        key = uuid.uuid4().hex
+        session["data_key"] = key
+    filepath = os.path.join(DATA_DIR, f"{key}.json")
+    with open(filepath, "w", encoding="utf-8") as f:
+        json.dump(data_dict, f, ensure_ascii=False)
+    _cleanup_old_files()
+    return key
+
+def load_session_data():
+    """从服务端临时文件加载完整数据集"""
+    key = session.get("data_key")
+    if not key:
+        return None
+    filepath = os.path.join(DATA_DIR, f"{key}.json")
+    if not os.path.exists(filepath):
+        return None
+    with open(filepath, "r", encoding="utf-8") as f:
+        return json.load(f)
 
 # 文件解析器映射（消除重复代码）
 PARSERS = {
@@ -114,8 +155,8 @@ def parse_file(file_stream, filename):
     }
 
 def get_df_from_session():
-    """从 session 中重建 DataFrame，若没有数据则返回 None"""
-    data = session.get("data")
+    """从服务端临时文件重建 DataFrame，若没有数据则返回 None"""
+    data = load_session_data()
     if not data:
         return None
     return pd.DataFrame(data["all_rows"], columns=data["columns"])
@@ -213,6 +254,7 @@ def login():
                 if not check_password_hash(row[0], password):
                     return render_template("login.html", message="密码错误")
             session["username"] = username
+            session.permanent = True  # 使 permanent_session_lifetime 生效
             return redirect("/")
         except pymysql.err.OperationalError:
             return render_template("login.html", message="数据库连接失败，请检查MySQL是否启动")
@@ -257,7 +299,7 @@ def api_upload():
         df_all = parser(io.BytesIO(file_bytes.getvalue()))
         df_all = sanitize_dataframe(df_all)
 
-        session["data"] = {
+        save_session_data({
             "columns": result["columns"],
             "dtypes": result["dtypes"],
             "all_rows": df_all.values.tolist(),
@@ -266,7 +308,7 @@ def api_upload():
             "missing": result["missing"],
             "numeric_columns": result["numeric_columns"],
             "categorical_columns": result["categorical_columns"],
-        }
+        })
     except Exception as e:
         log.exception("文件写入缓存失败: %s", file.filename)
         return {"ok": False, "error": f"文件写入缓存失败: {str(e)}"}, 500
@@ -280,7 +322,7 @@ def api_clean():
     if "username" not in session:
         return {"ok": False, "error": "请先登录"}, 401
 
-    data = session.get("data")
+    data = load_session_data()
     if not data:
         return {"ok": False, "error": "无数据可清洗"}, 400
 
@@ -314,8 +356,8 @@ def api_clean():
     # 重新计算数值列统计
     stats, missing, numeric_columns, categorical_columns = build_stats_and_missing(df)
 
-    # 更新 session 中的清洗后数据
-    session["data"] = {
+    # 更新服务端数据文件
+    save_session_data({
         "columns": df.columns.tolist(),
         "dtypes": [str(dt) for dt in df.dtypes.tolist()],
         "all_rows": df.values.tolist(),
@@ -324,7 +366,7 @@ def api_clean():
         "missing": missing,
         "numeric_columns": numeric_columns,
         "categorical_columns": categorical_columns,
-    }
+    })
 
     preview_rows = min(len(df), 50)
     return {
@@ -353,7 +395,7 @@ def api_missing():
     if "username" not in session:
         return {"ok": False, "error": "请先登录"}, 401
 
-    data = session.get("data")
+    data = load_session_data()
     if not data:
         return {"ok": False, "error": "无数据"}, 400
 
@@ -433,6 +475,7 @@ def api_filter():
     df = get_df_from_session()
     if df is None:
         return {"ok": False, "error": "无数据"}, 400
+    original_total = len(df)
 
     body = request.json or {}
     conditions = body.get("conditions", [])
@@ -487,7 +530,7 @@ def api_filter():
     return {
         "ok": True,
         "filtered_count": len(df),
-        "original_count": len(pd.DataFrame(session["data"]["all_rows"], columns=session["data"]["columns"])),
+        "original_count": original_total,
         "columns": df.columns.tolist(),
         "dtypes": [str(dt) for dt in df.dtypes.tolist()],
         "rows": df.values.tolist()[:preview_rows],
@@ -824,6 +867,49 @@ def api_data_page():
     }
 
 
+# ========== 全局搜索 API ==========
+@app.route("/api/search")
+def api_search():
+    """跨所有行搜索关键字，返回匹配行（分页）"""
+    if "username" not in session:
+        return {"ok": False, "error": "请先登录"}, 401
+
+    df = get_df_from_session()
+    if df is None:
+        return {"ok": False, "error": "无数据"}, 400
+
+    q = request.args.get("q", "").strip()
+    if not q:
+        return {"ok": False, "error": "请输入搜索关键字"}, 400
+
+    page = int(request.args.get("page", 1))
+    per_page = int(request.args.get("per_page", 50))
+
+    # 在所有列中搜索匹配行
+    mask = pd.Series(False, index=df.index)
+    for col in df.columns:
+        mask |= df[col].astype(str).str.contains(q, case=False, na=False)
+    result_df = df[mask]
+
+    total = len(result_df)
+    total_pages = max(1, -(-total // per_page))
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * per_page
+    page_df = result_df.iloc[start:start + per_page].copy()
+
+    return {
+        "ok": True,
+        "query": q,
+        "page": page,
+        "per_page": per_page,
+        "total_rows": total,
+        "total_pages": total_pages,
+        "columns": df.columns.tolist(),
+        "dtypes": [str(dt) for dt in df.dtypes.tolist()],
+        "rows": page_df.values.tolist(),
+    }
+
+
 # ========== 优化：列值建议 API（用于筛选自动补全）==========
 @app.route("/api/column-values/<col>")
 def api_column_values(col):
@@ -862,7 +948,7 @@ def api_export():
     if "username" not in session:
         return {"ok": False, "error": "请先登录"}, 401
 
-    data = session.get("data")
+    data = load_session_data()
     if not data:
         return {"ok": False, "error": "无数据可导出"}, 400
 
