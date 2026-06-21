@@ -1,7 +1,7 @@
-flask
-pymysql
-pandas
-openpyxl
-scikit-learn
-scipy
-numpy
+flask>=2.3
+pymysql>=1.0
+pandas>=1.5
+openpyxl>=3.0
+scikit-learn>=1.2
+scipy>=1.10
+numpy>=1.24
