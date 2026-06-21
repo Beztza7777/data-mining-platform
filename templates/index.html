@@ -3,25 +3,53 @@
 <head>
     <meta charset="UTF-8">
     <title>数据挖掘平台 - 首页</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
     <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --accent: #e94560;
+            --accent-hover: #ff6b81;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --text: #e2e8f0;
+            --text2: #94a3b8;
+            --text3: #64748b;
+        }
+        * { box-sizing: border-box; }
+        body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; margin: 0; }
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        /* Navbar */
+        .navbar { background: var(--card) !important; border-bottom: 1px solid var(--border); padding: 10px 0; }
+        .navbar-brand { color: var(--accent) !important; font-weight: 700; }
+        .navbar .nav-link { color: var(--text2) !important; }
+        .navbar .nav-link:hover { color: var(--text) !important; }
+        .navbar-dark { background: var(--card) !important; }
+
         .upload-zone {
-            border: 2px dashed #dee2e6;
+            border: 2px dashed var(--border);
             border-radius: 12px;
             padding: 48px 24px;
             text-align: center;
             cursor: pointer;
             transition: all 0.2s;
-            background: #f8f9fa;
+            background: var(--card);
         }
         .upload-zone:hover, .upload-zone.dragover {
-            border-color: #0d6efd;
-            background: #f0f7ff;
+            border-color: var(--accent);
+            background: #1a2740;
         }
-        .upload-zone .icon { font-size: 48px; color: #6c757d; margin-bottom: 12px; }
-        .toolbar { display: none; margin-bottom: 16px; }
+        .upload-zone .icon { font-size: 48px; color: var(--text3); margin-bottom: 12px; }
+        .upload-zone h5 { color: var(--text); }
+        .upload-zone p { color: var(--text3); }
+        .toolbar { background: var(--card); border-radius: 8px; padding: 8px 14px; display: none; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
         .toolbar.show { display: flex; }
+        .view-toggle .btn { background: transparent; border: 1px solid var(--border); color: var(--text2); border-radius: 6px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+        .view-toggle .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .view-toggle .btn:hover:not(.active) { border-color: var(--text2); }
         .sort-asc::after { content: " ▲"; }
         .sort-desc::after { content: " ▼"; }
         #table-container { overflow-x: auto; }
@@ -29,48 +57,100 @@
         #stats-container { display: none; }
         #analysis-container { display: none; }
         .view-toggle .btn { margin-right: 4px; }
-        .stat-card { text-align: center; }
-        .stat-card .value { font-size: 24px; font-weight: 700; color: #0d6efd; }
-        .stat-card .label { font-size: 13px; color: #6c757d; text-transform: none; }
-        .stat-card .detail { font-size: 11px; color: #adb5bd; }
 
-        /* 缺失值进度条 */
+        /* Buttons */
+        .btn { border-radius: 6px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; }
+        .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+        .btn-outline-primary { background: transparent; border: 1px solid var(--border); color: var(--text2); }
+        .btn-outline-primary:hover, .btn-outline-primary.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+        .btn-outline-secondary { background: transparent; border: 1px solid var(--border); color: var(--text2); }
+        .btn-outline-secondary:hover { border-color: var(--text2); color: var(--text); }
+        .btn-outline-danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); }
+        .btn-outline-warning { background: transparent; border: 1px solid var(--warning); color: var(--warning); }
+        .btn-success { background: var(--success); border-color: var(--success); color: #fff; }
+        .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+        /* Cards */
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+        .card-header { background: transparent; border-bottom: 1px solid var(--border); color: var(--text); font-weight: 600; }
+        .card-body { color: var(--text2); }
+        .stat-card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; text-align: center; }
+        .stat-card .value { font-size: 24px; font-weight: 700; color: var(--accent); }
+        .stat-card .label { font-size: 13px; color: var(--text3); text-transform: none; }
+        .stat-card .detail { font-size: 11px; color: var(--text3); }
+
+        /* Table */
+        .table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--text); }
+        .table thead th { background: var(--bg); color: var(--text2); font-weight: 600; padding: 10px 12px; text-align: left; border-bottom: 2px solid var(--border); cursor: pointer; white-space: nowrap; }
+        .table tbody td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+        .table tbody tr:hover { background: var(--card); }
+        .table-striped tbody tr:nth-child(even) { background: rgba(30, 41, 59, 0.5); }
+        .table-sm { font-size: 12px; }
+
+        /* Form controls */
+        .form-control, .form-select { background: var(--bg); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
+        .form-control:focus, .form-select:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(233,69,96,0.15); }
+        .form-control-sm { padding: 4px 8px; font-size: 12px; }
+
+        /* Alerts */
+        .alert { border-radius: 8px; padding: 12px 16px; font-size: 14px; }
+        .alert-danger { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: #fca5a5; }
+        .alert-success { background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.3); color: #6ee7b7; }
+
+        /* Missing bar */
         .missing-bar { height: 6px; border-radius: 3px; }
-        .missing-bar.high { background: #dc3545; }
-        .missing-bar.medium { background: #ffc107; }
-        .missing-bar.low { background: #28a745; }
-        .missing-bar.none { background: #198754; }
+        .missing-bar.high { background: var(--danger); }
+        .missing-bar.medium { background: var(--warning); }
+        .missing-bar.low { background: var(--accent); }
+        .missing-bar.none { background: var(--success); }
 
-        /* 相关性热力图 */
-        .heatmap-cell {
-            text-align: center; padding: 6px 10px; font-size: 13px; font-weight: 600;
-            min-width: 60px; border: 1px solid #dee2e6;
-        }
+        /* Heatmap */
+        .heatmap-cell { text-align: center; padding: 6px 10px; font-size: 13px; font-weight: 600; min-width: 60px; border: 1px solid var(--border); }
         .heatmap-table { border-collapse: collapse; font-size: 13px; }
-        .heatmap-table th { text-align: center; padding: 6px 8px; background: #f8f9fa; font-size: 12px; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .heatmap-table th { text-align: center; padding: 6px 8px; background: var(--card); font-size: 12px; max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
 
-        /* 筛选面板 */
+        /* Filter panel */
         #filter-panel { display: none; }
         #filter-panel.show { display: block; }
+        #filter-panel .card { background: var(--card); border-color: var(--accent); }
         .filter-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
         .filter-row select, .filter-row input { width: auto !important; }
+        .filter-val { position: relative; }
 
-        /* 分析卡片 */
+        /* Chart controls */
+        .chart-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+        .chart-type { background: transparent; border: 1px solid var(--border); color: var(--text2); border-radius: 6px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+        .chart-type.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+        /* Pagination */
+        #pagination-btns .btn { min-width: 36px; }
+        #pagination-bar { background: var(--card); padding: 8px 12px; border-radius: 8px; margin-top: 8px; }
+        #pagination-btns .btn { min-width: 36px; background: transparent; border: 1px solid var(--border); color: var(--text2); }
+        #pagination-btns .btn.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+        #pagination-btns .btn:disabled { opacity: 0.4; }
+
+        /* Dropdown */
+        .dropdown-menu { background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+        .dropdown-item { color: var(--text2); font-size: 13px; }
+        .dropdown-item:hover { background: var(--bg); color: var(--text); }
+
+        /* Loading / spinner */
+        .btn .spinner-border { width: 14px; height: 14px; vertical-align: -2px; }
+        .spinner-border { color: var(--accent); }
+
+        /* Text colors */
+        .text-primary { color: var(--accent) !important; }
+        .text-muted { color: var(--text3) !important; }
+        .text-success { color: var(--success) !important; }
+        .text-danger { color: var(--danger) !important; }
+
+        /* Misc */
+        hr { border-color: var(--border); }
+        .bg-light { background: var(--card) !important; }
+        a { color: var(--accent); }
         .analysis-card { margin-bottom: 20px; }
         .analysis-card .card-header { font-weight: 600; }
-
-        /* 图表选择器 */
-        .chart-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-
-        /* 分页控件 */
-        #pagination-btns .btn { min-width: 36px; }
-        #pagination-bar { background: #f8f9fa; padding: 8px 12px; border-radius: 8px; margin-top: 8px; }
-
-        /* 加载按钮 */
-        .btn .spinner-border { width: 14px; height: 14px; vertical-align: -2px; }
-
-        /* 筛选建议 */
-        .filter-val { position: relative; }
     </style>
 </head>
 <body>
@@ -295,6 +375,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
 <script>
+(function() {
 // ===== 工具函数 =====
 function escapeHtml(str) {
     if (str === null || str === undefined) return "";
@@ -517,8 +598,8 @@ function renderTableRows(rows, columns, totalRows, totalPagesVal, page) {
     bar.style.display = totalPagesVal > 1 ? "flex" : "none";
 
     let btnHtml = "";
-    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(1)" ${page <= 1 ? "disabled" : ""}>««</button>`;
-    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(${page - 1})" ${page <= 1 ? "disabled" : ""}>«</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-page="1" ${page <= 1 ? "disabled" : ""}>««</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""}>«</button>`;
 
     // 显示页码（最多9个）
     const maxBtns = 9;
@@ -527,11 +608,11 @@ function renderTableRows(rows, columns, totalRows, totalPagesVal, page) {
     if (endPage - startPage < maxBtns - 1) startPage = Math.max(1, endPage - maxBtns + 1);
 
     for (let p = startPage; p <= endPage; p++) {
-        btnHtml += `<button class="btn btn-sm ${p === page ? 'btn-primary' : 'btn-outline-secondary'}" onclick="renderTablePage(${p})">${p}</button>`;
+        btnHtml += `<button class="btn btn-sm ${p === page ? 'btn-primary' : 'btn-outline-secondary'}" data-page="${p}">${p}</button>`;
     }
 
-    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(${page + 1})" ${page >= totalPagesVal ? "disabled" : ""}>»</button>`;
-    btnHtml += `<button class="btn btn-sm btn-outline-secondary" onclick="renderTablePage(${totalPagesVal})" ${page >= totalPagesVal ? "disabled" : ""}>»»</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-page="${page + 1}" ${page >= totalPagesVal ? "disabled" : ""}>»</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-page="${totalPagesVal}" ${page >= totalPagesVal ? "disabled" : ""}>»»</button>`;
 
     document.getElementById("pagination-btns").innerHTML = btnHtml;
     document.getElementById("pagination-info").textContent = `第 ${page}/${totalPagesVal} 页`;
@@ -569,6 +650,14 @@ function sortTablePage(colIndex, rows, columns, totalRows, totalPagesVal, page) 
     ).join("");
 }
 
+// 分页按钮事件委托（取代内联 onclick）
+document.getElementById("pagination-btns").addEventListener("click", function(e) {
+    const btn = e.target.closest("button[data-page]");
+    if (!btn || btn.disabled) return;
+    const page = parseInt(btn.dataset.page);
+    if (!isNaN(page)) renderTablePage(page);
+});
+
 // 每页行数切换
 document.getElementById("per-page-select").addEventListener("change", function() {
     perPage = parseInt(this.value);
@@ -576,11 +665,17 @@ document.getElementById("per-page-select").addEventListener("change", function()
     renderTablePage(1);
 });
 
+// 搜索防抖 (300ms)
+let searchTimer = null;
 document.getElementById("table-search").addEventListener("input", function() {
-    const q = this.value.toLowerCase();
-    document.querySelectorAll("#data-table tbody tr").forEach(tr => {
-        tr.style.display = tr.textContent.toLowerCase().includes(q) ? "" : "none";
-    });
+    const input = this;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+        const q = input.value.toLowerCase();
+        document.querySelectorAll("#data-table tbody tr").forEach(tr => {
+            tr.style.display = tr.textContent.toLowerCase().includes(q) ? "" : "none";
+        });
+    }, 300);
 });
 
 // ===== 筛选面板（需求4）=====
@@ -769,11 +864,20 @@ async function renderChart() {
                     responsive: true,
                     maintainAspectRatio: true,
                     plugins: {
-                        title: { display: true, text: `${data.x_col} vs ${data.y_col} 散点图`, font: { size: 14 } }
+                        title: { display: true, text: `${data.x_col} vs ${data.y_col} 散点图`, font: { size: 14 }, color: '#e2e8f0' },
+                        legend: { labels: { color: '#94a3b8' } }
                     },
                     scales: {
-                        x: { title: { display: true, text: data.x_col } },
-                        y: { title: { display: true, text: data.y_col } }
+                        x: {
+                            title: { display: true, text: data.x_col, color: '#94a3b8' },
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: 'rgba(51,65,85,0.5)' }
+                        },
+                        y: {
+                            title: { display: true, text: data.y_col, color: '#94a3b8' },
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: 'rgba(51,65,85,0.5)' }
+                        }
                     }
                 }
             });
@@ -801,15 +905,19 @@ async function renderChart() {
                 responsive: true,
                 maintainAspectRatio: true,
                 plugins: {
-                    legend: { display: isPie, position: 'right' },
+                    legend: { display: isPie, position: 'right', labels: { color: '#94a3b8' } },
                     title: {
                         display: true,
                         text: isHistogram ? `${data.x_col} 分布直方图` :
                               data.is_categorical ? `${data.x_col} 分类分布` : `${data.y_col} (按${data.x_col}聚合)`,
-                        font: { size: 14 }
+                        font: { size: 14 },
+                        color: '#e2e8f0'
                     }
                 },
-                scales: isPie ? {} : { y: { beginAtZero: true } }
+                scales: isPie ? {} : {
+                    y: { beginAtZero: true, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.5)' } },
+                    x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.5)' } }
+                }
             }
         });
     } catch (err) {
@@ -924,9 +1032,12 @@ async function analyzeCategorical() {
                 indexAxis: 'y',
                 plugins: {
                     legend: { display: false },
-                    title: { display: true, text: `${data.column} 分类统计 (${data.unique_count} 个唯一值)` }
+                    title: { display: true, text: `${data.column} 分类统计 (${data.unique_count} 个唯一值)`, color: '#e2e8f0' }
                 },
-                scales: { x: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                scales: {
+                    x: { beginAtZero: true, ticks: { stepSize: 1, color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.5)' } },
+                    y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.5)' } }
+                }
             }
         });
     } catch (err) {
@@ -1090,8 +1201,8 @@ async function runClustering() {
 
         container.innerHTML = html;
 
-        // 渲染聚类大小图
-        setTimeout(() => {
+        // 渲染聚类大小图（RAF 确保 DOM 就绪）
+        requestAnimationFrame(() => {
             const chartCanvas = document.getElementById("cluster-size-chart");
             if (!chartCanvas) return;
             if (clusterChartInstance) clusterChartInstance.destroy();
@@ -1107,11 +1218,14 @@ async function runClustering() {
                 },
                 options: {
                     responsive: true,
-                    plugins: { legend: { display: false }, title: { display: true, text: 'K-Means 聚类大小分布' } },
-                    scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+                    plugins: { legend: { display: false }, title: { display: true, text: 'K-Means 聚类大小分布', color: '#e2e8f0' } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { stepSize: 1, color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.5)' } },
+                        x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.5)' } }
+                    }
                 }
             });
-        }, 100);
+        });
     } catch (err) {
         showError("聚类分析失败: " + err.message);
     } finally {
@@ -1177,6 +1291,8 @@ document.getElementById("export-xlsx").addEventListener("click", (e) => { e.prev
 function exportFile(format) {
     window.open(`/api/export?format=${format}`, "_blank");
 }
+
+})();
 </script>
 </body>
 </html>
