@@ -1,3 +1,8 @@
+import os as _os
+from dotenv import load_dotenv
+_env_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '.env')
+load_dotenv(dotenv_path=_env_path, override=True)
+
 from flask import Flask, render_template, request, session, redirect, send_file
 import pymysql
 import pandas as pd
@@ -8,7 +13,11 @@ import os
 import uuid
 import time
 import glob
+import re
 import logging
+import threading
+import random
+from queue import Queue, Empty
 from contextlib import contextmanager
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -27,6 +36,133 @@ MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
 ALLOWED_EXTENSIONS = {"csv", "xls", "xlsx", "json", "txt", "tsv"}
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "temp_data")
 
+
+# ============================================================
+# 安全 HTTP 响应头
+# ============================================================
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    return response
+
+
+# ============================================================
+# 数据库连接池（基于 queue.Queue，无需额外依赖）
+# ============================================================
+_db_pool = Queue(maxsize=5)
+_pool_lock = threading.Lock()
+
+def _create_conn():
+    return pymysql.connect(
+        host=os.environ.get("DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("DB_PORT", "3306")),
+        user=os.environ.get("DB_USER", "root"),
+        password=os.environ.get("DB_PASSWORD", "adny"),
+        database=os.environ.get("DB_NAME", "exam"),
+        charset="utf8mb4",
+    )
+
+def _acquire_conn():
+    """从连接池获取连接；池空则新建"""
+    try:
+        conn = _db_pool.get_nowait()
+        try:
+            conn.ping(reconnect=True)
+            return conn
+        except Exception:
+            return _create_conn()
+    except Empty:
+        return _create_conn()
+
+def _release_conn(conn):
+    """将连接归还连接池"""
+    try:
+        _db_pool.put_nowait(conn)
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+# ============================================================
+# 速率限制
+# ============================================================
+_rate_store = {}
+_rate_lock = threading.Lock()
+
+def _check_rate(key, max_req=10, window=60):
+    """简单的 IP+操作 速率限制；返回 True 表示未超限"""
+    ip = request.remote_addr or "127.0.0.1"
+    full_key = f"{ip}:{key}"
+    now = time.time()
+    with _rate_lock:
+        if full_key not in _rate_store:
+            _rate_store[full_key] = []
+        _rate_store[full_key] = [t for t in _rate_store[full_key] if now - t < window]
+        if len(_rate_store[full_key]) >= max_req:
+            return False
+        _rate_store[full_key].append(now)
+        return True
+
+
+# ============================================================
+# CSRF 保护
+# ============================================================
+def _get_csrf_token():
+    """获取当前 session 的 CSRF token，不存在则生成"""
+    token = session.get("_csrf_token")
+    if not token:
+        token = uuid.uuid4().hex
+        session["_csrf_token"] = token
+    return token
+
+def _validate_csrf():
+    """验证 CSRF token：表单字段 _csrf_token 或请求头 X-CSRF-Token"""
+    token = request.headers.get("X-CSRF-Token") or request.form.get("_csrf_token")
+    stored = session.get("_csrf_token")
+    return stored is not None and token is not None and token == stored
+
+@app.before_request
+def csrf_and_cleanup():
+    """对所有状态变更请求进行 CSRF 验证；周期性触发临时文件清理"""
+    # 周期性触发临时文件清理（~10% 概率，避免每次请求都扫描目录）
+    if random.random() < 0.1:
+        _cleanup_old_files()
+
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+
+    # 登录/注册的 POST 通过表单隐藏字段验证 CSRF（不走 X-CSRF-Token）
+    if request.path in ("/login", "/register"):
+        if not _validate_csrf():
+            return render_template(
+                "login.html" if "/login" in request.path else "register.html",
+                message="CSRF 验证失败，请刷新页面后重试",
+                csrf_token=_get_csrf_token(),
+            )
+        return None
+
+    # API 端点通过 X-CSRF-Token 请求头验证
+    if request.path.startswith("/api/"):
+        if not _validate_csrf():
+            return {"ok": False, "error": "CSRF 验证失败，请刷新页面后重试"}, 403
+
+    return None
+
+# 所有模板自动注入 CSRF token
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": _get_csrf_token()}
+
+
+# ============================================================
+# 临时文件管理
+# ============================================================
 def _ensure_data_dir():
     os.makedirs(DATA_DIR, exist_ok=True)
 
@@ -64,7 +200,10 @@ def load_session_data():
     with open(filepath, "r", encoding="utf-8") as f:
         return json.load(f)
 
-# 文件解析器映射（消除重复代码）
+
+# ============================================================
+# 文件解析器 & 工具函数
+# ============================================================
 PARSERS = {
     "csv":  lambda f: pd.read_csv(f),
     "xls":  lambda f: pd.read_excel(f),
@@ -74,21 +213,10 @@ PARSERS = {
     "tsv":  lambda f: pd.read_csv(f, sep="\t"),
 }
 
-def get_db():
-    return pymysql.connect(
-        host=os.environ.get("DB_HOST", "127.0.0.1"),
-        port=int(os.environ.get("DB_PORT", "3306")),
-        user=os.environ.get("DB_USER", "root"),
-        password=os.environ.get("DB_PASSWORD", "adny"),
-        database=os.environ.get("DB_NAME", "exam"),
-        charset="utf8mb4",
-    )
-
-
 @contextmanager
 def get_cursor():
-    """数据库游标上下文管理器 —— 自动 commit / rollback / close"""
-    db = get_db()
+    """数据库游标上下文管理器 —— 自动 commit / rollback / 归还连接池"""
+    db = _acquire_conn()
     cursor = db.cursor()
     try:
         yield db, cursor
@@ -98,7 +226,7 @@ def get_cursor():
         raise
     finally:
         cursor.close()
-        db.close()
+        _release_conn(db)
 
 def sanitize_dataframe(df):
     """将 datetime 列转为字符串，并将 NaN 替换为 None（JSON 可序列化）"""
@@ -109,6 +237,13 @@ def sanitize_dataframe(df):
             df[col] = df[col].where(df[col].notna(), None)
     df = df.where(df.notna(), None)
     return df
+
+def _safe_filename(name):
+    """从文件名中提取安全的 base name，去除路径穿越字符"""
+    base = name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1] if "/" in name or "\\" in name else name
+    base = base.rsplit(".", 1)[0] if "." in base else base
+    base = re.sub(r'[^\w一-鿿-]', '_', base)
+    return base.strip("_") or "data"
 
 
 def parse_file(file_stream, filename):
@@ -152,6 +287,7 @@ def parse_file(file_stream, filename):
         "missing": missing,
         "numeric_columns": numeric_column_names,
         "categorical_columns": categorical_cols,
+        "_all_rows": all_rows,  # 全量数据，避免调用方重复解析
     }
 
 def get_df_from_session():
@@ -203,14 +339,22 @@ def build_stats_and_missing(df):
     return stats, missing, numeric_column_names, categorical_cols
 
 
+# ============================================================
+# 路由：页面
+# ============================================================
 @app.route("/")
 def index():
     if "username" in session:
         return render_template("index.html", username=session["username"])
     return render_template("landing.html")
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
+        # 速率限制：每分钟最多 5 次注册
+        if not _check_rate("register", max_req=5, window=60):
+            return render_template("register.html", message="请求过于频繁，请稍后再试")
+
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "").strip()
         confirm_password = request.form.get("confirm_password", "").strip()
@@ -237,9 +381,14 @@ def register():
             log.exception("注册失败: %s", username)
             return render_template("register.html", message="注册失败，请稍后再试")
     return render_template("register.html")
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
+        # 速率限制：每分钟最多 10 次登录
+        if not _check_rate("login", max_req=10, window=60):
+            return render_template("login.html", message="请求过于频繁，请稍后再试")
+
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "").strip()
         if not username or not password:
@@ -265,6 +414,16 @@ def login():
             return render_template("login.html", message="登录失败，请稍后再试")
     return render_template("login.html")
 
+@app.route("/logout")
+def logout():
+    session.pop("username", None)
+    session.pop("_csrf_token", None)
+    return redirect("/")
+
+
+# ============================================================
+# API：上传
+# ============================================================
 @app.route("/api/upload", methods=["POST"])
 def api_upload():
     if "username" not in session:
@@ -281,28 +440,19 @@ def api_upload():
     if size > MAX_FILE_SIZE:
         return {"ok": False, "error": f"文件过大，上限 10MB，当前文件 {size / 1024 / 1024:.1f}MB"}, 400
 
-    # 将文件内容读入内存缓存，避免读两遍
-    file_bytes = io.BytesIO(file.read())
+    # 一次读取，一次解析（不再重复解析）
+    file_bytes = file.read()
 
-    # 解析文件获取预览数据和统计
-    ok, result = parse_file(io.BytesIO(file_bytes.getvalue()), file.filename)
+    ok, result = parse_file(io.BytesIO(file_bytes), file.filename)
     if not ok:
         return {"ok": False, "error": result}, 400
 
-    # 从缓存重新读取全量数据存入 session
+    # 使用 parse_file 已返回的全量数据存入 session，消除重复解析
     try:
-        ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
-        parser = PARSERS.get(ext)
-        if not parser:
-            return {"ok": False, "error": "不支持的文件格式"}, 400
-
-        df_all = parser(io.BytesIO(file_bytes.getvalue()))
-        df_all = sanitize_dataframe(df_all)
-
         save_session_data({
             "columns": result["columns"],
             "dtypes": result["dtypes"],
-            "all_rows": df_all.values.tolist(),
+            "all_rows": result["_all_rows"],
             "total_rows": result["total_rows"],
             "filename": result["filename"],
             "missing": result["missing"],
@@ -313,9 +463,15 @@ def api_upload():
         log.exception("文件写入缓存失败: %s", file.filename)
         return {"ok": False, "error": f"文件写入缓存失败: {str(e)}"}, 500
 
+    # 移除内部字段后返回
+    result.pop("_all_rows", None)
     result["ok"] = True
     return result
 
+
+# ============================================================
+# API：数据清洗
+# ============================================================
 @app.route("/api/clean", methods=["POST"])
 def api_clean():
     """数据清洗：删除空值行 或 删除重复行（通过 action 参数区分）"""
@@ -387,6 +543,7 @@ def api_clean():
         "preview_rows": preview_rows,
         "filename": data["filename"],
     }
+
 
 # ========== 需求1：缺失值统计 API ==========
 @app.route("/api/missing")
@@ -468,7 +625,7 @@ def api_categorical(col):
 # ========== 需求4：字段筛选与排序 API ==========
 @app.route("/api/filter", methods=["POST"])
 def api_filter():
-    """根据某个字段进行筛选或排序"""
+    """根据某个字段进行筛选或排序，支持分页"""
     if "username" not in session:
         return {"ok": False, "error": "请先登录"}, 401
 
@@ -483,7 +640,6 @@ def api_filter():
     sort_order = body.get("sort_order", "asc")
 
     # 应用筛选条件
-    removed_count = 0
     for cond in conditions:
         col = cond.get("column", "")
         op = cond.get("op", "==")
@@ -513,18 +669,30 @@ def api_filter():
         except (ValueError, TypeError):
             continue
 
-    before_sort = len(df)
-
     # 排序
     if sort_by and sort_by in df.columns:
         df = df.sort_values(by=sort_by, ascending=(sort_order == "asc"))
-        # 重置索引
         df = df.reset_index(drop=True)
 
     # 处理数据类型
     df = sanitize_dataframe(df)
 
-    preview_rows = min(len(df), 50)
+    # 分页
+    try:
+        page = int(body.get("page", 1))
+        per_page = int(body.get("per_page", 50))
+    except (ValueError, TypeError):
+        page = 1
+        per_page = 50
+    per_page = min(max(per_page, 10), 200)
+
+    total = len(df)
+    total_pages = max(1, (total + per_page - 1) // per_page)
+    page = max(1, min(page, total_pages))
+
+    start = (page - 1) * per_page
+    page_df = df.iloc[start:start + per_page]
+
     stats, missing, numeric_columns, categorical_columns = build_stats_and_missing(df)
 
     return {
@@ -533,11 +701,14 @@ def api_filter():
         "original_count": original_total,
         "columns": df.columns.tolist(),
         "dtypes": [str(dt) for dt in df.dtypes.tolist()],
-        "rows": df.values.tolist()[:preview_rows],
+        "rows": page_df.values.tolist(),
         "total_rows": len(df),
         "stats": stats,
         "missing": missing,
-        "preview_rows": preview_rows,
+        "preview_rows": len(page_df),
+        "page": page,
+        "total_pages": total_pages,
+        "per_page": per_page,
     }
 
 
@@ -882,8 +1053,12 @@ def api_search():
     if not q:
         return {"ok": False, "error": "请输入搜索关键字"}, 400
 
-    page = int(request.args.get("page", 1))
-    per_page = int(request.args.get("per_page", 50))
+    try:
+        page = int(request.args.get("page", 1))
+        per_page = int(request.args.get("per_page", 50))
+    except ValueError:
+        return {"ok": False, "error": "页码参数无效"}, 400
+    per_page = min(max(per_page, 10), 200)
 
     # 在所有列中搜索匹配行
     mask = pd.Series(False, index=df.index)
@@ -892,10 +1067,11 @@ def api_search():
     result_df = df[mask]
 
     total = len(result_df)
-    total_pages = max(1, -(-total // per_page))
+    total_pages = max(1, (total + per_page - 1) // per_page)
     page = max(1, min(page, total_pages))
     start = (page - 1) * per_page
     page_df = result_df.iloc[start:start + per_page].copy()
+    page_df = sanitize_dataframe(page_df)  # 修复：NaN → None 确保 JSON 可序列化
 
     return {
         "ok": True,
@@ -956,7 +1132,7 @@ def api_export():
     df = pd.DataFrame(data["all_rows"], columns=data["columns"])
 
     filename = data.get("filename", "data")
-    base_name = filename.rsplit(".", 1)[0] if "." in filename else filename
+    safe_name = _safe_filename(filename)  # 修复：防止路径穿越
 
     if fmt == "xlsx":
         buf = io.BytesIO()
@@ -966,7 +1142,7 @@ def api_export():
             buf,
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             as_attachment=True,
-            download_name=f"{base_name}.xlsx",
+            download_name=f"{safe_name}.xlsx",
         )
     else:
         buf = io.StringIO()
@@ -976,13 +1152,9 @@ def api_export():
             io.BytesIO(buf.getvalue().encode("utf-8")),
             mimetype="text/csv",
             as_attachment=True,
-            download_name=f"{base_name}.csv",
+            download_name=f"{safe_name}.csv",
         )
 
-@app.route("/logout")
-def logout():
-    session.pop("username", None)
-    return redirect("/")
 
 if __name__ == "__main__":
     app.run(debug=os.environ.get("FLASK_DEBUG", "0") == "1")

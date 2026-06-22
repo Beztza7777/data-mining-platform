@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <title>数据挖掘平台 - 首页</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
     <style>
         :root {
             --bg: #0f172a;
@@ -410,7 +411,20 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 (function() {
+// ===== CSRF Token =====
+const CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
 // ===== 工具函数 =====
+function apiFetch(url, options = {}) {
+    // 自动为 POST/PUT/DELETE 请求添加 CSRF 头和 credentials
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = options.headers || {};
+    if (method !== 'GET' && CSRF_TOKEN) {
+        headers['X-CSRF-Token'] = CSRF_TOKEN;
+    }
+    return fetch(url, { ...options, method, headers, credentials: 'same-origin' });
+}
+
 function escapeHtml(str) {
     if (str === null || str === undefined) return "";
     return String(str)
@@ -447,6 +461,8 @@ let currentPage = 1;
 let totalPages = 1;
 let perPage = 50;
 let allRows = null;  // 全量数据缓存（用于前端排序/搜索，小数据集）
+let currentFilterPage = 1;  // 筛选分页状态
+let currentFilterParams = null;  // 缓存当前筛选参数用于翻页
 
 // ===== 上传事件 =====
 const uploadZone = document.getElementById("upload-zone");
@@ -477,7 +493,7 @@ async function handleFile(file) {
     formData.append("file", file);
 
     try {
-        const resp = await fetch("/api/upload", { method: "POST", body: formData });
+        const resp = await apiFetch("/api/upload", { method: "POST", body: formData });
         const data = await resp.json();
         document.getElementById("loading").style.display = "none";
 
@@ -686,12 +702,33 @@ function sortTablePage(colIndex, rows, columns, totalRows, totalPagesVal, page) 
     ).join("");
 }
 
-// 分页按钮事件委托（取代内联 onclick）
+// 分页按钮事件委托（支持普通分页、筛选分页、搜索分页）
 document.getElementById("pagination-btns").addEventListener("click", function(e) {
-    const btn = e.target.closest("button[data-page]");
+    const btn = e.target.closest("button");
     if (!btn || btn.disabled) return;
-    const page = parseInt(btn.dataset.page);
-    if (!isNaN(page)) renderTablePage(page);
+
+    // 筛选分页
+    const filterPage = btn.dataset.filterPage;
+    if (filterPage !== undefined) {
+        const page = parseInt(filterPage);
+        if (!isNaN(page)) applyFilter(page);
+        return;
+    }
+
+    // 搜索分页
+    const searchPage = btn.dataset.searchPage;
+    if (searchPage !== undefined) {
+        const page = parseInt(searchPage);
+        if (!isNaN(page)) doSearch(null, page);
+        return;
+    }
+
+    // 普通数据分页
+    const page = btn.dataset.page;
+    if (page !== undefined) {
+        const p = parseInt(page);
+        if (!isNaN(p)) renderTablePage(p);
+    }
 });
 
 // 每页行数切换
@@ -706,6 +743,23 @@ document.getElementById("per-page-select").addEventListener("change", function()
 // 搜索防抖 (300ms) — 调用后端 API 搜索全量数据
 let searchTimer = null;
 let searchMode = false;
+let currentSearchQuery = "";
+
+async function doSearch(q, page) {
+    const query = q || currentSearchQuery;
+    if (!query) return;
+    currentSearchQuery = query;
+    searchMode = true;
+    const reqPage = page || 1;
+    try {
+        const resp = await fetch(`/api/search?q=${encodeURIComponent(query)}&page=${reqPage}&per_page=${perPage}`);
+        const data = await resp.json();
+        if (data.ok) {
+            renderSearchResults(data);
+        }
+    } catch (e) { /* ignore */ }
+}
+
 document.getElementById("table-search").addEventListener("input", function() {
     const input = this;
     clearTimeout(searchTimer);
@@ -713,21 +767,20 @@ document.getElementById("table-search").addEventListener("input", function() {
         const q = input.value.trim();
         if (!q) {
             searchMode = false;
+            currentSearchQuery = "";
             renderTablePage(1);
             return;
         }
-        searchMode = true;
-        try {
-            const resp = await fetch(`/api/search?q=${encodeURIComponent(q)}&page=1&per_page=${perPage}`);
-            const data = await resp.json();
-            if (data.ok) {
-                renderSearchResults(data);
-            }
-        } catch (e) { /* ignore */ }
+        doSearch(q, 1);
     }, 300);
 });
 
 function renderSearchResults(data) {
+    const thead = document.querySelector("#data-table thead");
+    thead.innerHTML = "<tr>" + data.columns.map((col, i) =>
+        `<th data-col="${i}">${escapeHtml(col)}</th>`
+    ).join("") + "</tr>";
+
     let html = "";
     data.rows.forEach(row => {
         html += "<tr>";
@@ -736,8 +789,29 @@ function renderSearchResults(data) {
     });
     document.getElementById("data-table").querySelector("tbody").innerHTML = html || '<tr><td colspan="99" class="text-center text-muted">无匹配结果</td></tr>';
     document.getElementById("table-info").textContent = `搜索 "${escapeHtml(data.query)}" — 共 ${data.total_rows} 条`;
-    // 搜索模式下隐藏分页（或后续扩展分页搜索）
-    document.getElementById("pagination-bar").style.display = "none";
+
+    // 搜索分页控件
+    const bar = document.getElementById("pagination-bar");
+    bar.style.display = data.total_pages > 1 ? "flex" : "none";
+
+    let btnHtml = "";
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-search-page="1" ${data.page <= 1 ? "disabled" : ""}>««</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-search-page="${data.page - 1}" ${data.page <= 1 ? "disabled" : ""}>«</button>`;
+
+    const maxBtns = 7;
+    let startPage = Math.max(1, data.page - Math.floor(maxBtns / 2));
+    let endPage = Math.min(data.total_pages, startPage + maxBtns - 1);
+    if (endPage - startPage < maxBtns - 1) startPage = Math.max(1, endPage - maxBtns + 1);
+
+    for (let p = startPage; p <= endPage; p++) {
+        btnHtml += `<button class="btn btn-sm ${p === data.page ? 'btn-primary' : 'btn-outline-secondary'}" data-search-page="${p}">${p}</button>`;
+    }
+
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-search-page="${data.page + 1}" ${data.page >= data.total_pages ? "disabled" : ""}>»</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-search-page="${data.total_pages}" ${data.page >= data.total_pages ? "disabled" : ""}>»»</button>`;
+
+    document.getElementById("pagination-btns").innerHTML = btnHtml;
+    document.getElementById("pagination-info").textContent = `第 ${data.page}/${data.total_pages} 页`;
 }
 
 // ===== 筛选面板（需求4）=====
@@ -753,6 +827,8 @@ function resetFilterPanel() {
     document.getElementById("filter-sort-col").value = "";
     document.getElementById("filter-sort-order").value = "asc";
     currentPage = 1;
+    currentFilterPage = 1;
+    currentFilterParams = null;
 }
 
 function createFilterRow() {
@@ -806,7 +882,6 @@ document.getElementById("add-filter-btn").addEventListener("click", () => {
     filterConditions.push(cond);
 });
 
-document.getElementById("apply-filter-btn").addEventListener("click", applyFilter);
 document.getElementById("reset-filter-btn").addEventListener("click", () => {
     resetFilterPanel();
     if (currentData) {
@@ -815,7 +890,9 @@ document.getElementById("reset-filter-btn").addEventListener("click", () => {
     }
 });
 
-async function applyFilter() {
+document.getElementById("apply-filter-btn").addEventListener("click", () => applyFilter(1));
+
+async function applyFilter(page) {
     if (!currentData) return;
 
     // 收集当前筛选条件
@@ -830,24 +907,69 @@ async function applyFilter() {
 
     const sort_by = document.getElementById("filter-sort-col").value;
     const sort_order = document.getElementById("filter-sort-order").value;
+    const reqPage = page || currentFilterPage;
+
+    // 缓存筛选参数用于翻页
+    currentFilterParams = { conditions, sort_by, sort_order };
 
     try {
-        const resp = await fetch("/api/filter", {
+        const resp = await apiFetch("/api/filter", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ conditions, sort_by, sort_order }),
+            body: JSON.stringify({ conditions, sort_by, sort_order, page: reqPage, per_page: perPage }),
         });
         const data = await resp.json();
         if (!data.ok) { showError(data.error); return; }
 
-        // 用筛选结果临时替换显示
-        renderTableRows(data.rows, data.columns, data.filtered_count, 1, 1);
-        document.getElementById("pagination-bar").style.display = "none";
-        document.getElementById("filter-result-info").textContent =
-            `筛选结果: ${data.filtered_count} 行（原始 ${data.original_count} 行）`;
+        // 使用分页渲染筛选结果
+        currentFilterPage = data.page;
+        renderFilterResults(data);
     } catch (err) {
         showError("筛选失败: " + err.message);
     }
+}
+
+function renderFilterResults(data) {
+    const tbody = document.querySelector("#data-table tbody");
+    const thead = document.querySelector("#data-table thead");
+
+    thead.innerHTML = "<tr>" + data.columns.map((col, i) =>
+        `<th data-col="${i}">${escapeHtml(col)}</th>`
+    ).join("") + "</tr>";
+
+    tbody.innerHTML = data.rows.map(row =>
+        "<tr>" + row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("") + "</tr>"
+    ).join("");
+
+    const start = data.rows.length > 0 ? (data.page - 1) * data.per_page + 1 : 0;
+    const end = (data.page - 1) * data.per_page + data.rows.length;
+    document.getElementById("table-info").textContent =
+        `筛选结果: 显示 ${start}-${end} 行 / 共 ${data.filtered_count} 行（原始 ${data.original_count} 行）`;
+
+    // 筛选分页控件
+    const bar = document.getElementById("pagination-bar");
+    bar.style.display = data.total_pages > 1 ? "flex" : "none";
+
+    let btnHtml = "";
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-filter-page="1" ${data.page <= 1 ? "disabled" : ""}>««</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-filter-page="${data.page - 1}" ${data.page <= 1 ? "disabled" : ""}>«</button>`;
+
+    const maxBtns = 7;
+    let startPage = Math.max(1, data.page - Math.floor(maxBtns / 2));
+    let endPage = Math.min(data.total_pages, startPage + maxBtns - 1);
+    if (endPage - startPage < maxBtns - 1) startPage = Math.max(1, endPage - maxBtns + 1);
+
+    for (let p = startPage; p <= endPage; p++) {
+        btnHtml += `<button class="btn btn-sm ${p === data.page ? 'btn-primary' : 'btn-outline-secondary'}" data-filter-page="${p}">${p}</button>`;
+    }
+
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-filter-page="${data.page + 1}" ${data.page >= data.total_pages ? "disabled" : ""}>»</button>`;
+    btnHtml += `<button class="btn btn-sm btn-outline-secondary" data-filter-page="${data.total_pages}" ${data.page >= data.total_pages ? "disabled" : ""}>»»</button>`;
+
+    document.getElementById("pagination-btns").innerHTML = btnHtml;
+    document.getElementById("pagination-info").textContent = `第 ${data.page}/${data.total_pages} 页`;
+    document.getElementById("filter-result-info").textContent =
+        `筛选结果: ${data.filtered_count} 行（原始 ${data.original_count} 行）`;
 }
 
 // ===== 图表渲染（需求5：增强版）=====
@@ -884,7 +1006,7 @@ async function renderChart() {
     const yCol = document.getElementById("chart-y-col").value;
 
     try {
-        const resp = await fetch("/api/chart-data", {
+        const resp = await apiFetch("/api/chart-data", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ x_col: xCol, y_col: yCol || "", chart_type: currentChartType }),
@@ -1215,7 +1337,7 @@ async function runClustering() {
     const btn = document.getElementById("cluster-run-btn");
     setLoading(btn, true);
     try {
-        const resp = await fetch("/api/cluster", {
+        const resp = await apiFetch("/api/cluster", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ k, columns: selectedCols }),
@@ -1306,7 +1428,7 @@ async function doClean(action, label, btnEl) {
     document.getElementById("clean-msg").style.display = "none";
 
     try {
-        const resp = await fetch("/api/clean", {
+        const resp = await apiFetch("/api/clean", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ action: action }),

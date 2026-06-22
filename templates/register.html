@@ -12,8 +12,13 @@
             --card: #1e293b;
             --border: #334155;
             --accent: #e94560;
+            --accent-hover: #ff6b81;
             --text: #e2e8f0;
             --text2: #94a3b8;
+            --primary: #e94560;
+            --primary-light: rgba(233,69,96,0.1);
+            --danger: #dc3545;
+            --success: #198754;
             --gray-100: #1e293b;
             --gray-200: #334155;
             --gray-600: #94a3b8;
@@ -268,7 +273,7 @@
         .password-hints span.met { color: var(--success); }
         .password-hints span i { margin-right: 4px; }
         .btn-primary { background: var(--accent); border-color: var(--accent); }
-        .btn-primary:hover { background: #ff6b81; border-color: #ff6b81; }
+        .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
     </style>
 </head>
 <body>
@@ -290,6 +295,7 @@
             {% endif %}
 
             <form method="post" action="/register" id="register-form" novalidate>
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <!-- 用户名 -->
                 <div class="form-floating-custom">
                     <input type="text" name="username" id="username"
