@@ -1,5 +1,8 @@
 .superpowers/
+.claude/
+.idea/
 __pycache__/
 *.pyc
 .env
 temp_data/
+docs/
