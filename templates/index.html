@@ -235,6 +235,7 @@
         <button class="btn btn-sm btn-outline-secondary me-1" id="filter-toggle-btn" title="筛选与排序">🔍 筛选</button>
         <button class="btn btn-outline-danger btn-sm me-1" id="clean-null-btn" title="删除含有空值的行">🗑 删除空值</button>
         <button class="btn btn-outline-warning btn-sm me-1" id="clean-dup-btn" title="删除重复行">📋 删除重复</button>
+        <button class="btn btn-outline-warning btn-sm me-1" id="ai-btn" title="AI智能分析">🤖 AI分析</button>
         <div class="dropdown">
             <button class="btn btn-success btn-sm dropdown-toggle" data-bs-toggle="dropdown">⬇ 导出</button>
             <ul class="dropdown-menu">
@@ -405,6 +406,15 @@
                 <div id="cluster-result" style="display:none;"></div>
             </div>
         </div>
+    </div>
+
+    <!-- AI 智能分析结果区 -->
+    <div id="ai-result" class="alert alert-success mt-3" style="display:none;">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+            <strong>🤖 AI 智能分析</strong>
+            <button class="btn btn-sm btn-outline-secondary" id="ai-close-btn" style="font-size:12px;">✕</button>
+        </div>
+        <div id="ai-insight-text" style="white-space:pre-wrap;font-size:14px;line-height:1.7;"></div>
     </div>
 </div>
 
@@ -1475,6 +1485,35 @@ document.getElementById("export-xlsx").addEventListener("click", (e) => { e.prev
 function exportFile(format) {
     window.open(`/api/export?format=${format}`, "_blank");
 }
+
+// ===== AI 智能分析 =====
+document.getElementById("ai-btn").addEventListener("click", async function() {
+    if (!currentData) { showError("请先上传数据"); return; }
+    const btn = this;
+    setLoading(btn, true);
+    document.getElementById("ai-result").style.display = "none";
+    document.getElementById("ai-insight-text").textContent = "";
+
+    try {
+        const resp = await apiFetch("/api/ai-insight", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: "请分析这份数据的关键特征和潜在模式" }),
+        });
+        const data = await resp.json();
+        if (!data.ok) { showError(data.error); return; }
+        document.getElementById("ai-insight-text").textContent = data.insight;
+        document.getElementById("ai-result").style.display = "block";
+    } catch (err) {
+        showError("AI分析失败: " + err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+});
+
+document.getElementById("ai-close-btn").addEventListener("click", function() {
+    document.getElementById("ai-result").style.display = "none";
+});
 
 })();
 </script>

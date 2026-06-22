@@ -154,6 +154,33 @@ def csrf_and_cleanup():
 
     return None
 
+# ============================================================
+# 分析历史记录（加分项：多数据表 + 数据关联）
+# ============================================================
+def _log_analysis(action, filename="", row_count=0, col_count=0, file_size=0, details=None):
+    """将分析操作记录到 analysis_history 表"""
+    if "username" not in session:
+        return
+    try:
+        with get_cursor() as (db, cursor):
+            # 获取 user_id
+            cursor.execute("SELECT id FROM users WHERE username=%s", (session["username"],))
+            row = cursor.fetchone()
+            if not row:
+                return
+            user_id = row[0]
+            sql = """INSERT INTO analysis_history
+                     (user_id, filename, file_size, row_count, col_count, action, details)
+                     VALUES (%s,%s,%s,%s,%s,%s,%s)"""
+            cursor.execute(sql, (
+                user_id, filename, file_size or 0,
+                row_count or 0, col_count or 0,
+                action, json.dumps(details, ensure_ascii=False) if details else None
+            ))
+    except Exception:
+        log.exception("分析历史记录写入失败")  # 记录失败不影响主流程
+
+
 # 所有模板自动注入 CSRF token
 @app.context_processor
 def inject_csrf_token():
@@ -466,6 +493,12 @@ def api_upload():
     # 移除内部字段后返回
     result.pop("_all_rows", None)
     result["ok"] = True
+
+    # 记录分析历史
+    _log_analysis("upload", filename=result["filename"],
+                  row_count=result["total_rows"], col_count=len(result["columns"]),
+                  file_size=size)
+
     return result
 
 
@@ -525,7 +558,7 @@ def api_clean():
     })
 
     preview_rows = min(len(df), 50)
-    return {
+    result = {
         "ok": True,
         "action": action,
         "original_count": original_count,
@@ -543,6 +576,13 @@ def api_clean():
         "preview_rows": preview_rows,
         "filename": data["filename"],
     }
+
+    # 记录分析历史
+    _log_analysis(action, filename=data["filename"],
+                  row_count=result["final_count"], col_count=len(result["columns"]),
+                  details={"removed": null_removed or dup_removed, "original": original_count})
+
+    return result
 
 
 # ========== 需求1：缺失值统计 API ==========
@@ -695,7 +735,7 @@ def api_filter():
 
     stats, missing, numeric_columns, categorical_columns = build_stats_and_missing(df)
 
-    return {
+    result = {
         "ok": True,
         "filtered_count": len(df),
         "original_count": original_total,
@@ -710,6 +750,15 @@ def api_filter():
         "total_pages": total_pages,
         "per_page": per_page,
     }
+
+    # 记录分析历史
+    data = load_session_data()
+    fname = data.get("filename", "") if data else ""
+    _log_analysis("filter", filename=fname,
+                  row_count=result["filtered_count"], col_count=len(result["columns"]),
+                  details={"conditions": conditions, "sort_by": sort_by})
+
+    return result
 
 
 # ========== 需求5：图表分类统计数据 API ==========
@@ -985,7 +1034,7 @@ def api_cluster():
     result_df = sanitize_dataframe(result_df)
     preview = result_df.head(50)
 
-    return {
+    cluster_result = {
         "ok": True,
         "k": k,
         "columns": valid_cols,
@@ -996,6 +1045,15 @@ def api_cluster():
         "total_rows": len(result_df),
         "inertia": round(float(kmeans.inertia_), 2),
     }
+
+    # 记录分析历史
+    data = load_session_data()
+    fname = data.get("filename", "") if data else ""
+    _log_analysis("cluster", filename=fname,
+                  row_count=len(result_df), col_count=len(valid_cols),
+                  details={"k": k, "inertia": cluster_result["inertia"]})
+
+    return cluster_result
 
 
 # ========== 优化：分页数据 API ==========
@@ -1119,6 +1177,123 @@ def api_column_values(col):
     }
 
 
+# ========== 加分项：分析历史记录 API ==========
+@app.route("/api/history")
+def api_history():
+    """返回当前用户的分析操作历史"""
+    if "username" not in session:
+        return {"ok": False, "error": "请先登录"}, 401
+
+    try:
+        with get_cursor() as (db, cursor):
+            cursor.execute("""SELECT filename, file_size, row_count, col_count, action,
+                                     details, h.created_at
+                              FROM analysis_history h
+                              JOIN users u ON h.user_id = u.id
+                              WHERE u.username = %s
+                              ORDER BY h.created_at DESC LIMIT 50""",
+                           (session["username"],))
+            rows = cursor.fetchall()
+            history = []
+            for r in rows:
+                history.append({
+                    "filename": r[0], "file_size": r[1],
+                    "row_count": r[2], "col_count": r[3],
+                    "action": r[4], "details": r[5],
+                    "created_at": str(r[6]),
+                })
+            return {"ok": True, "history": history}
+    except Exception as e:
+        log.exception("获取分析历史失败")
+        return {"ok": True, "history": [], "error": str(e)}
+
+
+# ========== 加分项：AI 智能分析 API（第三方大模型接口）==========
+@app.route("/api/ai-insight", methods=["POST"])
+def api_ai_insight():
+    """调用大模型 API 对数据进行智能分析（OpenAI 兼容接口）"""
+    if "username" not in session:
+        return {"ok": False, "error": "请先登录"}, 401
+
+    api_key = os.environ.get("AI_API_KEY", "")
+    api_base = os.environ.get("AI_API_BASE", "https://api.deepseek.com")
+    model = os.environ.get("AI_MODEL", "deepseek-chat")
+
+    if not api_key:
+        return {"ok": False, "error": "未配置 AI_API_KEY 环境变量，请设置大模型 API 密钥"}, 400
+
+    body = request.json or {}
+    question = body.get("question", "请对数据做简要分析")
+
+    # 获取当前数据集摘要
+    data = load_session_data()
+    if not data:
+        return {"ok": False, "error": "请先上传数据"}, 400
+
+    df = pd.DataFrame(data["all_rows"], columns=data["columns"])
+    total_rows = len(df)
+    total_cols = len(df.columns)
+
+    # 构建数据摘要作为 prompt 上下文
+    summary_lines = []
+    summary_lines.append(f"文件名: {data.get('filename', 'unknown')}")
+    summary_lines.append(f"数据规模: {total_rows} 行 × {total_cols} 列")
+    summary_lines.append(f"列名: {', '.join(str(c) for c in df.columns[:30])}")
+
+    # 数值列统计摘要
+    num_cols = df.select_dtypes(include=["int64", "float64"]).columns[:10]
+    for c in num_cols:
+        col_data = df[c].dropna()
+        if len(col_data) > 0:
+            summary_lines.append(
+                f"{c}: min={col_data.min():.2f}, max={col_data.max():.2f}, "
+                f"mean={col_data.mean():.2f}, median={col_data.median():.2f}"
+            )
+
+    # 缺失值摘要
+    null_counts = {str(c): int(df[c].isna().sum()) for c in df.columns}
+    cols_with_null = {c: n for c, n in null_counts.items() if n > 0}
+    if cols_with_null:
+        summary_lines.append(f"含缺失值的列: {cols_with_null}")
+
+    data_summary = "\n".join(summary_lines)
+
+    system_prompt = (
+        "你是一个数据分析专家。根据用户提供的数据摘要信息，给出专业的分析见解。"
+        "回答应简洁、结构化，包含：1) 数据概览 2) 关键发现 3) 分析建议。"
+        "使用中文回答，控制在300字以内。"
+    )
+    user_prompt = f"数据摘要:\n{data_summary}\n\n用户问题: {question}"
+
+    try:
+        import urllib.request
+        req_body = json.dumps({
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "max_tokens": 600,
+            "temperature": 0.7,
+        }).encode("utf-8")
+
+        req = urllib.request.Request(
+            f"{api_base.rstrip('/')}/v1/chat/completions",
+            data=req_body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            ai_response = json.loads(resp.read().decode("utf-8"))
+            insight = ai_response["choices"][0]["message"]["content"]
+            return {"ok": True, "insight": insight, "model": model}
+    except Exception as e:
+        log.exception("AI分析失败")
+        return {"ok": False, "error": f"AI分析请求失败: {str(e)}"}, 500
+
+
 @app.route("/api/export")
 def api_export():
     if "username" not in session:
@@ -1133,6 +1308,11 @@ def api_export():
 
     filename = data.get("filename", "data")
     safe_name = _safe_filename(filename)  # 修复：防止路径穿越
+
+    # 记录分析历史
+    _log_analysis("export", filename=filename,
+                  row_count=len(df), col_count=len(df.columns),
+                  details={"format": fmt})
 
     if fmt == "xlsx":
         buf = io.BytesIO()
