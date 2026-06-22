@@ -62,7 +62,7 @@ def _create_conn():
         port=int(os.environ.get("DB_PORT", "3306")),
         user=os.environ.get("DB_USER", "root"),
         password=os.environ.get("DB_PASSWORD", "adny"),
-        database=os.environ.get("DB_NAME", "exam"),
+        database=os.environ.get("DB_NAME", "datamining_exam"),
         charset="utf8mb4",
     )
 
